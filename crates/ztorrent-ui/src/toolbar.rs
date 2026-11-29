@@ -4,7 +4,6 @@ use crate::theme::{CONTROL_H, FONT_SIZE, RADIUS, Theme};
 use crate::workspace::Workspace;
 use gpui::prelude::*;
 use gpui::*;
-use gpui_component::input::Input;
 use gpui_component::tooltip::Tooltip;
 
 struct Button {
@@ -64,7 +63,9 @@ impl Workspace {
 
         // The two ways in, as words: what a new user looks for first.
         let text_button = |id: &'static str, label: &'static str, hint: String, action: Box<dyn Action>, primary: bool| {
-            let (bg, fg, hover) = if primary { (p.accent, gpui::white(), p.accent.opacity(0.88)) } else { (p.bg, p.ink, p.hover) };
+            // Search Online is outlined in the accent, so it reads as the second
+            // button beside Add rather than as a word on the toolbar.
+            let (bg, fg, hover) = if primary { (p.accent, gpui::white(), p.accent.opacity(0.88)) } else { (p.bg, p.accent, p.accent_soft) };
             div()
                 .id(id)
                 .flex()
@@ -77,7 +78,8 @@ impl Workspace {
                 .text_color(fg)
                 .text_size(FONT_SIZE)
                 .font_weight(FontWeight::MEDIUM)
-                .when(!primary, |d| d.border_1().border_color(p.line_hard))
+                .gap(px(6.))
+                .when(!primary, |d| d.border_1().border_color(p.accent).child(icon("globe", 15., fg)))
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.opacity(0.85))
                 .child(label)
@@ -90,43 +92,47 @@ impl Workspace {
             .child(text_button("globe", "Search Online", format!("Search Online  ({})", accel("F", true)), Box::new(actions::SearchOnline), false))
             .child(div().w(px(4.)));
 
+        // Icons with a short word under each, in full ink: the toolbar reads
+        // as buttons, not as faint glyphs.
         for button in self.toolbar_buttons() {
             let Some(button) = button else {
-                bar = bar.child(div().w(px(1.)).h(px(20.)).mx(px(8.)).bg(p.line));
+                bar = bar.child(div().w(px(1.)).h(px(28.)).mx(px(6.)).bg(p.line));
                 continue;
             };
             let Button { act, hint, action, enabled, active } = button;
             // Alternate limits take amber, not the soft accent every other toggle
             // wears: it has to read as "you asked for this" from across the room.
-            let (bg, fg) = if active { (p.warn_soft, p.warn) } else { (gpui::transparent_black(), p.ink_dim) };
+            let (bg, fg) = if active { (p.warn_soft, p.warn) } else { (gpui::transparent_black(), p.ink) };
             let hover_bg = if active { p.warn_soft } else { p.hover };
-            let hover_fg = if active { p.warn } else { p.ink };
+            let caption = caption(act);
             let el = div()
                 .id(act)
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .size(CONTROL_H)
+                .gap(px(1.))
+                .h(px(42.))
+                .min_w(px(44.))
+                .px(px(4.))
                 .rounded(RADIUS)
                 .bg(bg)
                 .text_color(fg)
-                .child(icon(act, 18., fg))
+                .child(icon(act, 17., fg))
+                .child(div().text_size(crate::theme::TEXT_CAPTION).child(caption))
                 .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx));
             let el = if enabled {
-                el.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                el.hover(move |s| s.bg(hover_bg))
                     .active(move |s| s.bg(p.pressed))
                     .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
             } else {
-                el.opacity(0.3)
+                el.opacity(0.45)
             };
             bar = bar.child(el);
         }
 
-        bar.child(div().flex_1()).child(
-            div()
-                .w(px(240.))
-                .child(Input::new(&self.search).h(CONTROL_H).prefix(icon("search", 15., p.ink_faint)).cleanable(true)),
-        )
+        // The name search lives in the list bar, beside what it narrows.
+        bar
     }
 }
 
@@ -138,5 +144,22 @@ pub fn alt_speed_hint(on: bool) -> String {
         format!("Alternate speed limits are ON -- click for the normal limits  ({key})")
     } else {
         format!("Alternate Speed Limits  ({key})")
+    }
+}
+
+/// The word under a toolbar icon; the tooltip carries the full name and key.
+fn caption(act: &str) -> &'static str {
+    match act {
+        "add-url" => "URL",
+        "create" => "Create",
+        "remove" => "Remove",
+        "start" => "Start",
+        "pause" => "Pause",
+        "stop" => "Stop",
+        "queue-up" => "Up",
+        "queue-down" => "Down",
+        "alt-speed" => "Limits",
+        "preferences" => "Settings",
+        _ => "",
     }
 }

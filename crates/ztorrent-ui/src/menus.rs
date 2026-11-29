@@ -5,7 +5,7 @@ use crate::actions::*;
 use gpui::{App, Menu, MenuItem, OsAction, SystemMenuType};
 use ztorrent_core::Settings;
 
-pub fn set_menus(settings: &Settings, cx: &mut App) {
+pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
     let mac = cfg!(target_os = "macos");
     let dark = settings.is_dark();
     let mut menus = Vec::new();
@@ -85,6 +85,20 @@ pub fn set_menus(settings: &Settings, cx: &mut App) {
         disabled: false,
     });
 
+    let delete: Vec<MenuItem> = labels.iter().map(|l| MenuItem::action(l.clone(), DeleteLabel { name: l.clone() })).collect();
+    let none = delete.is_empty();
+    menus.push(Menu {
+        name: "Labels".into(),
+        items: vec![
+            MenuItem::action("New Label…", NewLabel),
+            MenuItem::separator(),
+            MenuItem::submenu(Menu { name: "Delete Label".into(), items: delete, disabled: none }),
+            MenuItem::separator(),
+            MenuItem::action("Remove All Labels from Selection", SetLabel { label: String::new() }),
+        ],
+        disabled: false,
+    });
+
     menus.push(Menu {
         name: "Options".into(),
         items: vec![
@@ -108,6 +122,9 @@ pub fn set_menus(settings: &Settings, cx: &mut App) {
                 ],
                 disabled: false,
             }),
+            MenuItem::separator(),
+            MenuItem::action("As Rows", ViewRows).checked(!settings.compact_list),
+            MenuItem::action("As Compact List", ViewCompact).checked(settings.compact_list),
             MenuItem::separator(),
             MenuItem::action("Toggle Full Screen", ToggleFullScreen),
         ],

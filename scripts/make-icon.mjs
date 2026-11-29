@@ -32,13 +32,13 @@ const GRID_H = 17                  // the mark's ink height, top edge to bottom 
 const TOP_Y = 3.5                  // the mark's top edge
 const MARK_H = 0.56                // mark height as a fraction of the content box
 
-const TILE = [0x1f, 0x22, 0x26]    // flat graphite — no gradient
+const TILE = [0x00, 0x00, 0x00]    // flat black — no gradient
 const INK = [0xff, 0xff, 0xff]
 // A hairline lift along the tile edge. Near-black would otherwise lose its
 // silhouette against a dark desktop; this is the whole of the relief, and it
 // vanishes by the time the icon is 16px.
 const RIM = BOX * 0.0097
-const RIM_LIFT = 26
+const RIM_LIFT = 10
 
 const isBar = i => i === 0 || i === LINES - 1
 const THICK = Array.from({ length: LINES }, (_, i) => (isBar(i) ? BAR_H : STEP_H))

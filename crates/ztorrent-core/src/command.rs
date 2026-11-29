@@ -140,7 +140,12 @@ pub enum Command {
     Recheck(Vec<String>),
     Remove { ids: Vec<String>, delete_data: bool },
     MoveQueue { id: String, delta: i32 },
+    /// Adds `label` to each torrent; an empty label takes all of them off.
     SetLabel { ids: Vec<String>, label: String },
+    /// Takes one label off each torrent.
+    UnsetLabel { ids: Vec<String>, label: String },
+    /// Forgets a label: off every torrent, out of the list, its style dropped.
+    DeleteLabel { name: String },
     SetSequential { id: String, on: bool },
     SetFilePriority { id: String, index: usize, priority: u8 },
     AddTracker { id: String, url: String },

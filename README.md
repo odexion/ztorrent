@@ -65,7 +65,7 @@ you that it's from an unidentified developer. This is expected.
 - **File ▸ Search Online…** (the globe button), search, and click **Add** on a result
 
 Then pick where to save it and click OK. That's it — the download starts, and the
-bar in the Status column fills up as it goes.
+bar under its name fills up as it goes.
 
 Files land in your Downloads folder unless you choose somewhere else. Downloads
 resume by themselves when you reopen the app, so it's safe to quit partway through.
@@ -75,7 +75,7 @@ resume by themselves when you reopen the app, so it's safe to quit partway throu
 | | |
 |---|---|
 | Space | Pause or resume whatever is selected |
-| ⌘F / Ctrl+F | Search your list |
+| ⌘F / Ctrl+F | Search your list (the box above it) |
 | ⇧⌘F / Ctrl+Shift+F | Search online |
 | ⌘L / Ctrl+L | Switch between light and dark |
 | Right-click a torrent | Open the folder, copy the magnet link, remove it |
@@ -88,10 +88,23 @@ There are more shortcuts under each menu, and everything has a right-click menu.
 **Search Online** looks through the [Internet Archive](https://archive.org), a
 library of free, legal films, music, books and software, plus any sources you
 choose. ztorrent comes with no third-party torrent sites. To add a site you use,
-click the gear in the search window, then **Add a source…**, and paste the site's
+click **Sources** in the search window, then **Add a source…**, and paste the site's
 search address with `{query}` where the words go:
 `https://example.org/api?q={query}`. You can also connect your own Jackett or
 Prowlarr. The walkthrough is in [docs/search-sources.md](docs/search-sources.md).
+
+Something you look for again and again, like a show you follow? Type it and click
+the ☆ next to the search box. It joins a row of favourites under the box: one click
+searches it again, and the × takes it off.
+
+### Labels
+
+Give a torrent a label from its right-click menu, or drag it onto a label in the
+sidebar. A torrent can have several, and each shows as its own coloured icon next to
+the name; hover one to see which it is. Right-click a label in the sidebar to change
+its icon and colour, or to delete it. The **Labels** menu does the same, and can
+clear every label from the selected torrents. Deleting a label only takes it off
+the torrents; the torrents and their files stay.
 
 ### Updates
 
@@ -110,11 +123,11 @@ Nothing is installed until you click, and you can turn the whole thing off in
 - Pause, resume, and queue up as many as you like
 - Pick which files inside a torrent you actually want
 - Speed limits, so it doesn't hog your connection
-- Labels and filters to keep a long list tidy
+- Labels (several per torrent, each with its own icon and colour) and filters to keep a long list tidy
 - Light and dark themes
 - Optional privacy routing through a proxy or VPN connection
 - Make your own torrents to share
-- Search online, with sources you choose
+- Search online, with sources you choose and favourite searches one click away
 - Tells you when a new version is out, and updates itself when you say so
 
 ## Something not working?
@@ -155,8 +168,8 @@ trackers, peers and DHT of the torrents you add; to the search sources you turn
 on, when you search; and to GitHub, to check for a new version (turn that off in
 **Preferences ▸ General ▸ Updates**). The full notice is in [PRIVACY.md](PRIVACY.md).
 
-[mac-arm]: https://github.com/odexion/ztorrent/releases/download/v0.5.1/ztorrent-0.5.1-mac-arm64.dmg
-[mac-x64]: https://github.com/odexion/ztorrent/releases/download/v0.5.1/ztorrent-0.5.1-mac-x64.dmg
-[win]: https://github.com/odexion/ztorrent/releases/download/v0.5.1/ztorrent-0.5.1-win-x64.exe
-[linux-appimage]: https://github.com/odexion/ztorrent/releases/download/v0.5.1/ztorrent-0.5.1-linux-x86_64.AppImage
-[linux-deb]: https://github.com/odexion/ztorrent/releases/download/v0.5.1/ztorrent-0.5.1-linux-amd64.deb
+[mac-arm]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-mac-arm64.dmg
+[mac-x64]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-mac-x64.dmg
+[win]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-win-x64.exe
+[linux-appimage]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-linux-x86_64.AppImage
+[linux-deb]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-linux-amd64.deb

@@ -77,7 +77,7 @@ fn add_stop_start_and_remove_keep_the_state_file_in_step() {
 
     let (rows, _) = rows_until(&h, Duration::from_secs(5), |rows, _| rows.len() == 1).expect("row appears");
     assert_eq!(rows[0].state, State::Paused);
-    assert_eq!(rows[0].label, "movie");
+    assert_eq!(rows[0].labels, vec!["movie".to_string()]);
 
     h.commands.send(Command::Start(vec![id.clone()])).unwrap();
     rows_until(&h, Duration::from_secs(10), |rows, _| matches!(rows[0].state, State::Downloading | State::Checking | State::Metadata))

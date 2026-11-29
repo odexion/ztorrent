@@ -108,6 +108,14 @@ pub fn toggle_column(order: &mut Vec<String>, key: &str) {
     }
 }
 
+/// A torrent's labels in name order, so the column sorts by what it carries,
+/// not by which label went on first.
+fn sorted_labels(r: &Row) -> String {
+    let mut labels: Vec<&String> = r.labels.iter().collect();
+    labels.sort_by(|a, b| compare_text(a, b));
+    labels.into_iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
 /// The comparison behind a click on a header.
 pub fn compare_rows(key: &str, a: &Row, b: &Row) -> Ordering {
     let num = |x: f64, y: f64| x.partial_cmp(&y).unwrap_or(Ordering::Equal);
@@ -125,7 +133,7 @@ pub fn compare_rows(key: &str, a: &Row, b: &Row) -> Ordering {
         "uploaded" => a.uploaded.cmp(&b.uploaded),
         "ratio" => num(a.ratio, b.ratio),
         "availability" => num(a.availability, b.availability),
-        "label" => compare_text(&a.label, &b.label),
+        "label" => compare_text(&sorted_labels(a), &sorted_labels(b)),
         "addedOn" => a.added_on.cmp(&b.added_on),
         "completedOn" => a.completed_on.cmp(&b.completed_on),
         "savePath" => compare_text(&a.save_path, &b.save_path),
@@ -139,6 +147,14 @@ mod tests {
 
     fn v(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn label_column_sorts_by_the_labels_in_name_order() {
+        let row = |labels: &[&str]| Row { labels: v(labels), ..Default::default() };
+        let (tv_movie, movie) = (row(&["tv", "movie"]), row(&["movie"]));
+        assert_eq!(compare_rows("label", &movie, &tv_movie), Ordering::Less, "\"movie\" before \"movie, tv\"");
+        assert_eq!(compare_rows("label", &row(&["tv", "anime"]), &movie), Ordering::Less, "\"anime, tv\" before \"movie\"");
     }
 
     #[test]

@@ -17,6 +17,7 @@ mod state;
 mod status_bar;
 mod theme;
 mod toolbar;
+mod rows;
 mod widgets;
 mod workspace;
 
@@ -163,7 +164,13 @@ fn open_window(boot: Bootstrap, version: String, events: flume::Receiver<Event>,
     };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some("ztorrent".into()), ..Default::default() }),
+        // On macOS the title is drawn by us as a slim strip (workspace.rs), with
+        // the traffic lights set into it.
+        titlebar: Some(if cfg!(target_os = "macos") {
+            TitlebarOptions { title: Some("ztorrent".into()), appears_transparent: true, traffic_light_position: Some(point(px(12.), px(10.))) }
+        } else {
+            TitlebarOptions { title: Some("ztorrent".into()), ..Default::default() }
+        }),
         window_min_size: Some(size(px(820.), px(480.))),
         app_id: Some("dev.zaf4.ztorrent".into()),
         ..Default::default()
@@ -226,7 +233,7 @@ pub fn run(options: RunOptions) {
         let _ = updates.send(ztorrent_core::update::UpdateCommand::SetAutomatic(boot.settings.auto_update));
         cx.set_global(dialogs::Library { settings: boot.settings.clone(), labels: boot.labels.clone() });
         apply_theme(&boot.settings, cx);
-        menus::set_menus(&boot.settings, cx);
+        menus::set_menus(&boot.settings, &boot.labels, cx);
 
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
         let shutdown = commands.clone();

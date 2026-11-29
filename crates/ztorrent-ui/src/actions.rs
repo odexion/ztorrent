@@ -36,6 +36,8 @@ actions!(
         ThemeLight,
         ThemeDark,
         ToggleTheme,
+        ViewRows,
+        ViewCompact,
         SampleTorrents,
         Minimize,
         Zoom,
@@ -74,6 +76,12 @@ pub struct SetLabel {
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = ztorrent, no_json)]
 pub struct CustomizeLabel {
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = ztorrent, no_json)]
+pub struct DeleteLabel {
     pub name: String,
 }
 

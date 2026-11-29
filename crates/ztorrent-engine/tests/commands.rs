@@ -229,8 +229,42 @@ fn settings_labels_columns_and_window_persist_the_way_electron_did() {
     h.commands.send(Command::SetLabelStyle { name: "tv".into(), style: Some(LabelStyle { symbol: "star".into(), color: "red".into() }) }).unwrap();
     h.commands.send(Command::SetLabelStyle { name: "tv".into(), style: None }).unwrap();
     w.until("styles", 5, |_, _, _, w| w.library.as_ref().is_some_and(|(l, s)| l == &vec!["movie".to_string()] && s.len() == 1 && s["movie"].symbol == "film"));
-    let (rows, _) = w.until("label on row", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.label == "movie"));
+    let (rows, _) = w.until("label on row", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.labels == ["movie"]));
     assert_eq!(rows.len(), 1);
+
+    // A torrent can carry several labels: adding keeps the others, a label
+    // already there is not doubled, unset takes off just that one.
+    let set = |label: &str| Command::SetLabel { ids: vec![id.clone()], label: label.into() };
+    h.commands.send(set("tv")).unwrap();
+    h.commands.send(set("tv")).unwrap();
+    w.until("two labels", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.labels == ["movie", "tv"]));
+    h.commands.send(Command::UnsetLabel { ids: vec![id.clone()], label: "movie".into() }).unwrap();
+    w.until("movie taken off", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.labels == ["tv"]));
+    h.commands.send(set("movie")).unwrap();
+    w.until("movie back", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.labels == ["tv", "movie"]));
+
+    // Deleting a label takes it off every torrent and out of the library.
+    h.commands.send(Command::SetLabelStyle { name: "tv".into(), style: Some(LabelStyle { symbol: "tv".into(), color: "blue".into() }) }).unwrap();
+    h.commands.send(Command::DeleteLabel { name: "tv".into() }).unwrap();
+    w.until("tv deleted", 5, |rows, _, _, w| {
+        rows.first().is_some_and(|r| r.labels == ["movie"]) && w.library.as_ref().is_some_and(|(l, s)| l == &vec!["movie".to_string()] && !s.contains_key("tv"))
+    });
+
+    // Case never splits a label: "MOVIE" is the "movie" already there, and a
+    // style given under another spelling lands on it too.
+    h.commands.send(set("MOVIE")).unwrap();
+    h.commands.send(Command::SetLabelStyle { name: "Movie".into(), style: Some(LabelStyle { symbol: "film".into(), color: "green".into() }) }).unwrap();
+    h.commands.send(set("Anime")).unwrap();
+    w.until("one movie", 5, |rows, _, _, w| {
+        rows.first().is_some_and(|r| r.labels == ["movie", "Anime"])
+            && w.library.as_ref().is_some_and(|(l, s)| l == &vec!["movie".to_string(), "Anime".to_string()] && s["movie"].color == "green" && !s.contains_key("Movie"))
+    });
+    h.commands.send(set("anime")).unwrap();
+    h.commands.send(Command::UnsetLabel { ids: vec![id.clone()], label: "Anime".into() }).unwrap();
+    w.until("anime off", 5, |rows, _, _, _| rows.first().is_some_and(|r| r.labels == ["movie"]));
+    h.commands.send(Command::DeleteLabel { name: "Anime".into() }).unwrap();
+    h.commands.send(Command::SetLabelStyle { name: "MOVIE".into(), style: Some(LabelStyle { symbol: "film".into(), color: "violet".into() }) }).unwrap();
+    w.until("back to one", 5, |_, _, _, w| w.library.as_ref().is_some_and(|(l, s)| l == &vec!["movie".to_string()] && s.len() == 1 && s["movie"].color == "violet"));
 
     h.commands.send(Command::SetColumns(ztorrent_core::columns::Columns { order: vec!["#".into(), "name".into()], widths: [("name".to_string(), 420.0)].into_iter().collect() })).unwrap();
     h.commands.send(Command::SetWindow(ztorrent_core::store::WindowBounds { x: Some(10.0), y: Some(20.0), width: 1000.0, height: 700.0 })).unwrap();
@@ -246,7 +280,9 @@ fn settings_labels_columns_and_window_persist_the_way_electron_did() {
     assert_eq!(saved["settings"]["downloadPath"], "/elsewhere");
     assert_eq!(saved["settings"]["proxyEnabled"], true);
     assert!(saved["settings"].get("altSpeedEnabled").is_none(), "session only");
+    // The first label stays in `label` for older builds.
     assert_eq!(saved["torrents"][0]["label"], "movie");
+    assert_eq!(saved["torrents"][0]["labels"], serde_json::json!(["movie"]));
     assert_eq!(saved["torrents"][0]["state"], "paused");
 }
 

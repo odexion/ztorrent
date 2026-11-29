@@ -353,6 +353,50 @@ fn new_label_prompt_sets_the_label(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn label_menu_items_toggle(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    let mut rs = rows();
+    rs[0].labels = vec!["movie".into()];
+    h.tick(rs);
+    let a = vec!["a".to_string()];
+    h.act(SetLabel { label: "movie".into() });
+    assert!(h.sent().iter().any(|c| matches!(c, Command::UnsetLabel { label, ids } if label == "movie" && ids == &a)), "a label it has comes off");
+    h.act(SetLabel { label: "tv".into() });
+    assert!(h.sent().iter().any(|c| matches!(c, Command::SetLabel { label, ids } if label == "tv" && ids == &a)), "a new one is added");
+    h.act(SetLabel { label: String::new() });
+    assert!(h.sent().iter().any(|c| matches!(c, Command::SetLabel { label, ids } if label.is_empty() && ids == &a)), "empty clears them all");
+}
+
+#[gpui::test]
+fn deleting_an_unused_label_needs_no_question(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.tick(rows());
+    h.act(DeleteLabel { name: "movie".into() });
+    assert!(h.sent().iter().any(|c| matches!(c, Command::DeleteLabel { name } if name == "movie")));
+}
+
+#[gpui::test]
+fn deleting_a_used_label_asks_first(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    let mut rs = rows();
+    rs[1].labels = vec!["movie".into()];
+    h.tick(rs);
+    h.act(DeleteLabel { name: "movie".into() });
+    assert!(!h.sent().iter().any(|c| matches!(c, Command::DeleteLabel { .. })), "waits for the answer");
+}
+
+#[gpui::test]
+fn a_deleted_label_stops_being_the_sidebar_choice(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.tick(rows());
+    let ws = h.ws.clone();
+    h.cx.update(|_, cx| ws.update(cx, |w, _| w.state.category = Category::Label("movie".into())));
+    h.events.send(Event::LibraryChanged { labels: vec![], label_styles: Default::default() }).unwrap();
+    h.settle();
+    assert_eq!(h.with_state(|st| st.category.clone()), Category::All);
+}
+
+#[gpui::test]
 fn new_label_can_choose_a_colour_and_symbol(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
@@ -599,4 +643,74 @@ fn a_finished_download_stays_quiet_when_the_setting_is_off(cx: &mut TestAppConte
     h.events.send(Event::Complete { id: "b".into(), name: "Beta".into(), path: "/downloads/Beta".into() }).unwrap();
     h.settle();
     assert!(h.cx.shown_system_notifications().is_empty(), "nothing posted");
+}
+
+#[gpui::test]
+fn clicks_in_the_list_bar_keep_the_selection(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.tick(rows());
+    h.act(SelectAll);
+    h.click("list-search");
+    let ws = h.ws.clone();
+    let focused = h.cx.update(|window, cx| {
+        let search = ws.read(cx).search.clone();
+        gpui::Focusable::focus_handle(search.read(cx), cx).is_focused(window)
+    });
+    assert!(focused, "a click in the search box lets you type in it");
+    assert_eq!(h.selection(), ["a", "b", "c"], "and leaves the selection alone");
+
+    let desc = h.with_state(|st| st.sort_desc);
+    h.click("sort-dir");
+    assert_eq!(h.with_state(|st| st.sort_desc), !desc, "the direction flips");
+    assert_eq!(h.selection(), ["a", "b", "c"], "without deselecting");
+}
+
+#[gpui::test]
+fn narrowing_the_list_drops_what_it_hides_from_the_selection(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.tick(rows());
+    h.act(SelectAll);
+    h.act(crate::widgets::PickOption { field: "category".into(), value: "downloading".into() });
+    assert_eq!(h.selection(), ["b"], "hidden torrents are not removed along with the shown one");
+    h.act(Remove);
+    h.cx.simulate_prompt_answer("Remove");
+    assert!(h.sent().iter().any(|c| matches!(c, Command::Remove { ids, .. } if ids == &vec!["b".to_string()])));
+
+    h.act(crate::widgets::PickOption { field: "category".into(), value: String::new() });
+    h.act(SelectAll);
+    h.click("list-search");
+    h.cx.simulate_input("gam");
+    h.settle();
+    assert_eq!(h.selection(), ["c"], "the search narrows the selection too");
+}
+
+#[gpui::test]
+fn a_torrent_file_that_cannot_be_saved_says_why(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.cx.update(|window, cx| crate::workspace::save_torrent_file("a".into(), "/nowhere/a.torrent".into(), window, cx));
+    h.settle();
+    let Some(Command::SaveTorrentFile { reply, .. }) = h.commands.try_iter().find(|c| matches!(c, Command::SaveTorrentFile { .. })) else {
+        panic!("asked the engine to save it")
+    };
+    reply.send(Err("Torrent metadata is not available yet.".into())).unwrap();
+    h.settle();
+    assert!(h.cx.has_pending_prompt(), "the failure is shown, not dropped");
+    h.cx.simulate_prompt_answer("OK");
+}
+
+#[gpui::test]
+fn a_favourite_runs_even_while_a_search_is_going(cx: &mut TestAppContext) {
+    let mut b = boot();
+    b.settings.search_favorites = vec![ztorrent_core::settings::SearchFavorite { query: "Severance".into(), category: b.settings.search_category.clone() }];
+    let mut h = harness(cx, b.clone());
+    h.cx.update(|_, cx| cx.global_mut::<crate::dialogs::Library>().settings = b.settings.clone());
+    h.act(SearchOnline);
+    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.settle();
+    h.cx.simulate_input("alpha");
+    h.cx.simulate_keystrokes("enter");
+    h.settle();
+    h.click("favorite-0");
+    let searches: Vec<String> = h.sent().into_iter().filter_map(|c| if let Command::Search { query, .. } = c { Some(query) } else { None }).collect();
+    assert_eq!(searches, ["alpha", "Severance"], "the favourite supersedes the search still running");
 }

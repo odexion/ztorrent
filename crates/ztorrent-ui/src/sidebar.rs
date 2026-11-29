@@ -1,4 +1,4 @@
-use crate::actions::CustomizeLabel;
+use crate::actions::{CustomizeLabel, DeleteLabel};
 use crate::icons::bold_icon;
 use crate::theme::{FONT_SIZE, NAV_ROW_H, Palette, RADIUS, TEXT_META, Theme};
 use crate::workspace::{DraggedTorrents, Workspace};
@@ -113,16 +113,17 @@ impl Workspace {
             .rounded(RADIUS)
             .text_color(p.ink)
             .when(selected || root, |d| d.font_weight(FontWeight::MEDIUM))
-            .when(selected, |d| d.bg(p.sel_quiet))
+            // The chosen filter is filled with the accent, as Finder marks its sidebar.
+            .when(selected, |d| d.bg(p.accent).text_color(gpui::white()))
             .when(!selected, |d| d.hover(|s| s.bg(p2.hover)))
-            .child(bold_icon(ic, 16., color))
+            .child(bold_icon(ic, 16., if selected { gpui::white() } else { color }))
             .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
-            .child(div().text_size(TEXT_META).text_color(p.ink_faint).font_features(crate::theme::tabular()).child(count.to_string()))
+            .child(div().text_size(TEXT_META).text_color(if selected { gpui::white().opacity(0.8) } else { p.ink_faint }).font_features(crate::theme::tabular()).child(count.to_string()))
             .on_click(cx.listener({
                 let cat = cat.clone();
                 move |this, _, _, cx| {
                     this.state.category = cat.clone();
-                    cx.notify();
+                    this.filter_changed(cx);
                 }
             }));
         if is_label_target {
@@ -143,6 +144,8 @@ impl Workspace {
             el = el.on_mouse_down(MouseButton::Right, move |ev, window, cx| {
                 NativeMenu::new()
                     .menu(format!("Customize \"{name}\"…"), Box::new(CustomizeLabel { name: name.clone() }))
+                    .separator()
+                    .menu(format!("Delete \"{name}\"…"), Box::new(DeleteLabel { name: name.clone() }))
                     .show(ev.position, window, cx);
             });
         }

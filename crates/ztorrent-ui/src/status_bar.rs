@@ -43,9 +43,8 @@ impl Workspace {
         let version = self.version.clone();
         let brand = pill()
             .id("sb-brand")
-            .opacity(0.75)
             .hover(|s| s.opacity(1.0).bg(p.hover))
-            .child(icon("logo", 14., p.ink_dim))
+            .child(crate::icons::bold_icon("logo", 14., p.ink))
             .child(version.clone())
             .tooltip(move |window, cx| Tooltip::new(format!("ztorrent {version} -- About ztorrent")).build(window, cx))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(About), cx));

@@ -89,8 +89,12 @@ pub struct TorrentRecord {
     pub torrent_file: Option<String>,
     #[serde(deserialize_with = "lenient::string")]
     pub save_path: String,
+    /// The first label, kept so older builds still read the file; `labels`
+    /// holds them all. Go through `label_list` and `set_labels`.
     #[serde(deserialize_with = "lenient::string")]
     pub label: String,
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient::list")]
+    pub labels: Vec<String>,
     #[serde(deserialize_with = "opt_i64")]
     pub order: Option<i64>,
     #[serde(deserialize_with = "lenient::i64")]
@@ -227,6 +231,30 @@ pub fn tag_style(style: Option<&LabelStyle>) -> (&'static str, &'static str) {
     (symbol, color)
 }
 
+impl TorrentRecord {
+    /// Every label, reading a file written before torrents could have several.
+    /// An older build keeps `labels` as it found it but edits only `label`, so
+    /// when the two disagree `label` is the newer word: empty means none, and
+    /// otherwise it leads, the rest kept only if `labels` already held it.
+    pub fn label_list(&self) -> Vec<String> {
+        if self.label.is_empty() {
+            Vec::new()
+        } else if self.labels.first() == Some(&self.label) {
+            self.labels.clone()
+        } else if self.labels.contains(&self.label) {
+            let rest = self.labels.iter().filter(|l| **l != self.label).cloned();
+            std::iter::once(self.label.clone()).chain(rest).collect()
+        } else {
+            vec![self.label.clone()]
+        }
+    }
+
+    pub fn set_labels(&mut self, labels: Vec<String>) {
+        self.label = labels.first().cloned().unwrap_or_default();
+        self.labels = labels;
+    }
+}
+
 // ----------------------------------------------------------------- snapshots
 
 /// Compact per-torrent state for the main list, sent once a second.
@@ -238,7 +266,7 @@ pub struct Row {
     pub order: i64,
     pub state: State,
     pub error: Option<String>,
-    pub label: String,
+    pub labels: Vec<String>,
     pub save_path: String,
     pub size: u64,
     pub wanted_size: u64,
@@ -450,8 +478,8 @@ impl Category {
             Category::Completed => r.done >= 1.0,
             Category::Active => is_active(r),
             Category::Inactive => !is_active(r),
-            Category::NoLabel => r.label.is_empty(),
-            Category::Label(l) => &r.label == l,
+            Category::NoLabel => r.labels.is_empty(),
+            Category::Label(l) => r.labels.iter().any(|x| x == l),
         }
     }
 }
@@ -459,6 +487,42 @@ impl Category {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_read_old_single_label_files_and_keep_label_in_step() {
+        let old: TorrentRecord = serde_json::from_value(serde_json::json!({"id": "a", "label": "movie"})).unwrap();
+        assert_eq!(old.label_list(), vec!["movie".to_string()]);
+        let none: TorrentRecord = serde_json::from_value(serde_json::json!({"id": "a"})).unwrap();
+        assert!(none.label_list().is_empty());
+
+        let mut r = old;
+        r.set_labels(vec!["tv".into(), "movie".into()]);
+        assert_eq!(r.label, "tv");
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["labels"], serde_json::json!(["tv", "movie"]));
+        r.set_labels(Vec::new());
+        assert_eq!(r.label, "");
+        assert!(serde_json::to_value(&r).unwrap().get("labels").is_none(), "no empty list written");
+    }
+
+    #[test]
+    fn labels_follow_an_older_build_that_edited_only_label() {
+        let rec = |label: &str| -> TorrentRecord {
+            serde_json::from_value(serde_json::json!({"id": "a", "label": label, "labels": ["tv", "movie"]})).unwrap()
+        };
+        assert_eq!(rec("tv").label_list(), ["tv", "movie"], "in step: all of them");
+        assert!(rec("").label_list().is_empty(), "removed there: none here either");
+        assert_eq!(rec("anime").label_list(), ["anime"], "changed there: just the new one");
+        assert_eq!(rec("movie").label_list(), ["movie", "tv"], "picked there: it leads, the rest stay");
+    }
+
+    #[test]
+    fn junk_labels_do_not_cost_the_torrent() {
+        for junk in [serde_json::json!(null), serde_json::json!("tv"), serde_json::json!(["tv", 7])] {
+            let r: TorrentRecord = serde_json::from_value(serde_json::json!({"id": "a", "label": "tv", "labels": junk})).unwrap();
+            assert_eq!(r.label_list(), ["tv"]);
+        }
+    }
 
     #[test]
     fn record_reads_electron_shape_and_writes_it_back() {

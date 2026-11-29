@@ -17,7 +17,7 @@ responsible for them and for what you download.** See [LEGAL.md](../LEGAL.md).
 
 ## Add a source in three steps
 
-Open **Search Online**, click the **gear** next to the Search button, then
+Open **Search Online**, click **Sources** next to the Search button, then
 **Add a source…**.
 
 ### 1. Find the site's search API

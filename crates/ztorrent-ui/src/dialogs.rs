@@ -777,8 +777,11 @@ pub fn open_search<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
         // Return in the search box searches. The input takes the key itself, so
         // the dialog's own Enter handling never sees it.
         subs.push(cx.subscribe_in(&query, window, |this: &mut SearchSheet, _, ev: &InputEvent, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.run(window, cx);
+            match ev {
+                InputEvent::PressEnter { .. } => this.run(window, cx),
+                // The star follows what is typed.
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }
         }));
         SearchSheet {
@@ -823,6 +826,112 @@ impl SearchSheet {
         cx.notify();
     }
 
+    /// The search as typed now, as a favourite would keep it.
+    fn current_favorite(&self, cx: &App) -> settings::SearchFavorite {
+        settings::SearchFavorite { query: read(&self.query, cx).trim().to_string(), category: self.settings.search_category.clone() }
+    }
+
+    fn is_favorite(&self, fav: &settings::SearchFavorite) -> bool {
+        self.settings.search_favorites.iter().any(|f| f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category)
+    }
+
+    /// Stars the search as typed, or unstars it.
+    fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
+        let fav = self.current_favorite(cx);
+        if fav.query.is_empty() {
+            return;
+        }
+        let mut list = self.settings.search_favorites.clone();
+        if self.is_favorite(&fav) {
+            list.retain(|f| !(f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category));
+        } else {
+            list.push(fav);
+        }
+        self.set_favorites(list, cx);
+    }
+
+    fn set_favorites(&mut self, list: Vec<settings::SearchFavorite>, cx: &mut Context<Self>) {
+        self.set("searchFavorites", serde_json::to_value(list).unwrap_or_default(), cx);
+    }
+
+    /// Fills in a favourite and searches it.
+    fn use_favorite(&mut self, fav: settings::SearchFavorite, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.update(cx, |s, cx| s.set_value(fav.query.clone(), window, cx));
+        if fav.category != self.settings.search_category {
+            self.set("searchCategory", fav.category, cx);
+        }
+        self.search_now(window, cx);
+    }
+
+    /// The starred searches, one click each to run again.
+    fn render_favorites(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let list = self.settings.search_favorites.clone();
+        if list.is_empty() {
+            return None;
+        }
+        let hover = p.hover;
+        // One line that scrolls sideways, never wraps: the sheet budgets 36px
+        // for this row, and a second line would push its footer off the window.
+        let mut row = div()
+            .id("favorites")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(px(26.))
+            .mt(px(10.))
+            .overflow_x_scroll()
+            .whitespace_nowrap()
+            .text_size(TEXT_META);
+        for (i, fav) in list.into_iter().enumerate() {
+            let category = SEARCH_CATEGORIES.iter().find(|(id, _)| *id == fav.category && *id != "all").map(|(_, n)| n.to_string());
+            let run = fav.clone();
+            let gone = fav.clone();
+            row = row.child(
+                div()
+                    .id(("favorite", i))
+                    .debug_selector(move || format!("favorite-{i}"))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(26.))
+                    .pl(px(8.))
+                    .pr(px(4.))
+                    .rounded(RADIUS)
+                    .border_1()
+                    .border_color(p.line_hard)
+                    .text_color(p.ink)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(crate::icons::bold_icon("star", 12., p.warn))
+                    .child(fav.query.clone())
+                    .children(category.map(|c| div().text_color(p.ink_faint).child(c)))
+                    .child(
+                        div()
+                            .id(("unfavorite", i))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(18.))
+                            .rounded(px(4.))
+                            .text_color(p.ink_faint)
+                            .hover(move |s| s.bg(hover))
+                            .child("×")
+                            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Remove from favourites").build(window, cx))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let mut list = this.settings.search_favorites.clone();
+                                list.retain(|f| *f != gone);
+                                this.set_favorites(list, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.use_favorite(run.clone(), window, cx))),
+            );
+        }
+        Some(row)
+    }
+
     fn set_custom(&mut self, list: Vec<CustomSource>, cx: &mut Context<Self>) {
         self.set("searchCustomSources", serde_json::to_value(list).unwrap_or_default(), cx);
     }
@@ -848,9 +957,17 @@ impl SearchSheet {
     }
 
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.busy {
+            self.search_now(window, cx);
+        }
+    }
+
+    /// Starts the search as typed, superseding one still running: its answer
+    /// carries an older generation and is ignored when it comes.
+    fn search_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_indexer_fields(cx);
         let query = read(&self.query, cx).trim().to_string();
-        if query.is_empty() || self.busy {
+        if query.is_empty() {
             return;
         }
         let options = self.settings.search_options();
@@ -1652,7 +1769,7 @@ impl Render for SearchSheet {
         // footer are drawn, shared between the settings panel and the results.
         // The sheet sits ~120px down the window; its title, search row, filter
         // row and footer take ~290px more, and the selection bar ~50px.
-        let chrome = 290. + if self.selected.is_empty() { 0. } else { 50. };
+        let chrome = 290. + if self.selected.is_empty() { 0. } else { 50. } + if self.settings.search_favorites.is_empty() { 0. } else { 36. };
         let room = (f32::from(window.viewport_size().height) - 120. - chrome - 22. * self.notes.len() as f32).max(160.);
         let (panel_h, results_h) = if self.show_settings && !self.results.is_empty() { (room * 0.6, room * 0.4) } else { (room, room) };
         let visible = self.visible();
@@ -1724,6 +1841,7 @@ impl Render for SearchSheet {
         let (gear_bg, gear_fg) = if settings_on { (p.accent_soft, p.accent) } else { (gpui::transparent_black(), p.ink_dim) };
         let hover_bg = p.hover;
         let welcome = self.render_welcome(&p, cx);
+        let favorites = self.render_favorites(&p, cx);
         let settings = settings_on.then(|| self.render_settings(&p, cx));
         let selection = self.render_selection(&p, cx);
 
@@ -1752,6 +1870,28 @@ impl Render for SearchSheet {
                     .items_center()
                     .gap(px(8.))
                     .child(div().flex_1().child(Input::new(&self.query).h(CONTROL_H).prefix(icon("search", 14., p.ink_faint))))
+                    .child({
+                        let fav = self.current_favorite(cx);
+                        let on = self.is_favorite(&fav);
+                        let empty = fav.query.is_empty();
+                        let hint = if on { "Remove from favourites" } else { "Save as a favourite" };
+                        div()
+                            .id("favorite-star")
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(CONTROL_H)
+                            .rounded(RADIUS)
+                            .border_1()
+                            .border_color(if on { p.warn } else { p.line_hard })
+                            .bg(if on { p.warn_soft } else { gpui::transparent_black() })
+                            .when(empty, |d| d.opacity(0.45))
+                            .when(!empty, move |d| d.hover(move |s| s.bg(hover_bg)))
+                            .child(crate::icons::bold_icon("star", 15., if on { p.warn } else { p.ink_dim }))
+                            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint).build(window, cx))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_favorite(cx)))
+                    })
                     .child(div().w(px(120.)).child(dropdown(&p, "category", category_label, "category", categories, category, &self.focus)))
                     .child(
                         div()
@@ -1782,6 +1922,7 @@ impl Render for SearchSheet {
                     )
                     .child(div().debug_selector(|| "search-go".into()).child(button("go").label("Search").primary().disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.run(window, cx))))),
             )
+            .children(favorites)
             .child(self.render_searching(&p, cx))
             .child(div().id("search-settings-panel").max_h(px(panel_h)).overflow_y_scroll().children(settings))
             .children(welcome)
@@ -2422,7 +2563,7 @@ impl Render for PropertiesSheet {
             ("Downloaded", fmt::bytes(r.downloaded as f64, false)),
             ("Uploaded", fmt::bytes(r.uploaded as f64, false)),
             ("Ratio", fmt::ratio(r.ratio)),
-            ("Label", dash(r.label.clone())),
+            ("Labels", dash(r.labels.join(", "))),
             ("Magnet URI", r.magnet_uri.clone().unwrap_or("—".into())),
         ];
         let mut grid = div().flex().flex_col().gap(px(7.));

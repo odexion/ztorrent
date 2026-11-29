@@ -15,11 +15,11 @@ macro_rules! icons {
 
 icons!(
     "active", "add-file", "add-url", "alt-speed", "arc-left", "arc-right", "archive", "book", "bookmark",
-    "box", "camera", "cloud", "code", "completed", "create", "disc", "document", "down", "download",
-    "downloading", "error", "feeds", "files", "film", "flag", "flame", "folder", "gamepad", "globe",
+    "box", "camera", "chevron-down", "cloud", "code", "completed", "create", "disc", "document", "down", "download",
+    "downloading", "error", "feeds", "files", "film", "filter", "flag", "flame", "folder", "gamepad", "globe",
     "graduation", "half-left", "half-right", "headphones", "heart", "image", "inactive", "info", "key",
     "label", "leaf", "lock", "logger", "logo", "magnet", "mic", "monitor", "music", "pause", "peers", "pieces",
-    "pin", "preferences", "queue-down", "queue-up", "remove", "restart", "ring", "rocket", "search", "seeding",
+    "pin", "preferences", "queue-down", "queue-up", "remove", "restart", "ring", "rocket", "search", "seeding", "sort",
     "speed", "star", "start", "stop", "terminal", "torrents", "tracker", "trophy", "tv", "up",
 );
 

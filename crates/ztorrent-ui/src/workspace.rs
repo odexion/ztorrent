@@ -58,7 +58,7 @@ impl Workspace {
             cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.state.search = input.read(cx).value().to_string();
-                    cx.notify();
+                    this.filter_changed(cx);
                 }
             }),
             cx.observe_window_bounds(window, |_, window, cx| {
@@ -152,6 +152,13 @@ impl Workspace {
             }
             Event::LibraryChanged { labels, label_styles } => {
                 cx.global_mut::<crate::dialogs::Library>().labels = labels.clone();
+                crate::menus::set_menus(&self.state.settings, &labels, cx);
+                // A deleted label cannot stay the sidebar's choice.
+                if let ztorrent_core::Category::Label(l) = &self.state.category
+                    && !labels.contains(l)
+                {
+                    self.state.category = ztorrent_core::Category::All;
+                }
                 self.state.labels = labels;
                 self.state.label_styles = label_styles;
             }
@@ -165,7 +172,7 @@ impl Workspace {
                 if theme_changed {
                     crate::apply_theme(&settings, cx);
                 }
-                crate::menus::set_menus(&settings, cx);
+                crate::menus::set_menus(&settings, &self.state.labels, cx);
             }
             Event::Complete { id, name, .. } => {
                 if self.state.settings.notify_on_complete {
@@ -253,6 +260,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// After the category or the search changes: what the list hides is no
+    /// longer selected.
+    pub fn filter_changed(&mut self, cx: &mut Context<Self>) {
+        if self.state.keep_visible_selection() {
+            self.sync_selection(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     // ------------------------------------------------------------ selection
 
     pub fn row_mouse_down(&mut self, id: &str, ev: &MouseDownEvent, cx: &mut Context<Self>) {
@@ -290,9 +307,12 @@ impl Workspace {
         }
         let single = self.state.selection.len() == 1;
         let Some(row) = self.state.row(id).cloned() else { return };
-        let mut labels = NativeMenu::new().menu("Remove Label", Box::new(SetLabel { label: String::new() })).separator();
+        // Each label toggles; a tick means every selected torrent has it.
+        let selected: Vec<ztorrent_core::Row> = self.state.selection.iter().filter_map(|i| self.state.row(i).cloned()).collect();
+        let mut labels = NativeMenu::new().menu("Remove All Labels", Box::new(SetLabel { label: String::new() })).separator();
         for l in &self.state.labels {
-            labels = labels.menu_with_check(l.clone(), row.label == *l, Box::new(SetLabel { label: l.clone() }));
+            let on = !selected.is_empty() && selected.iter().all(|r| r.labels.contains(l));
+            labels = labels.menu_with_check(l.clone(), on, Box::new(SetLabel { label: l.clone() }));
         }
         labels = labels.separator().menu("New Label…", Box::new(NewLabel));
         let item = |menu: NativeMenu, label: &str, action: Box<dyn Action>, enabled: bool| {
@@ -414,6 +434,24 @@ impl Workspace {
         cx.spawn(async move |_, cx| {
             if answer.await == Ok(0) {
                 let _ = cx.update(|cx| send(cx, Command::Remove { ids, delete_data }));
+            }
+        })
+        .detach();
+    }
+
+    /// Asks first only when torrents wear the label; an unused one just goes.
+    pub fn delete_label(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let used = self.state.rows.iter().filter(|r| r.labels.contains(&name)).count();
+        if used == 0 {
+            return send(cx, Command::DeleteLabel { name });
+        }
+        let on = if used == 1 { "1 torrent".to_string() } else { format!("{used} torrents") };
+        let message = format!("Delete the label \"{name}\"?");
+        let detail = format!("It comes off {on}. The torrents and their files stay.");
+        let answer = window.prompt(PromptLevel::Warning, &message, Some(&detail), &["Delete Label", "Cancel"], cx);
+        cx.spawn(async move |_, cx| {
+            if answer.await == Ok(0) {
+                let _ = cx.update(|cx| send(cx, Command::DeleteLabel { name }));
             }
         })
         .detach();
@@ -640,8 +678,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SaveTorrentAs, window, cx| {
                 let Some(r) = this.single().and_then(|id| this.state.row(&id).cloned()) else { return };
                 let dialog = rfd::AsyncFileDialog::new().set_file_name(format!("{}.torrent", r.name)).add_filter("Torrent Files", &["torrent"]);
-                crate::dialogs::pick(window, cx, crate::dialogs::Pick::Save, dialog, move |paths, _, cx| {
-                    let _ = ask(cx, |reply| Command::SaveTorrentFile { id: r.id.clone(), dest: paths[0].clone(), reply });
+                crate::dialogs::pick(window, cx, crate::dialogs::Pick::Save, dialog, move |paths, window, cx| {
+                    save_torrent_file(r.id.clone(), paths[0].clone(), window, cx);
                 });
             }))
             .on_action(cx.listener(|this, _: &Properties, window, cx| {
@@ -659,7 +697,17 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &NewLabel, window, cx| this.new_label(None, window, cx)))
-            .on_action(cx.listener(|this, a: &SetLabel, _, cx| send(cx, Command::SetLabel { ids: this.ids(), label: a.label.clone() })))
+            .on_action(cx.listener(|this, a: &SetLabel, _, cx| {
+                // From the menu a label toggles: off when every selected torrent
+                // already has it, otherwise on for all of them.
+                let ids = this.ids();
+                let all_have = !a.label.is_empty()
+                    && !ids.is_empty()
+                    && ids.iter().all(|id| this.state.row(id).is_some_and(|r| r.labels.contains(&a.label)));
+                let cmd = if all_have { Command::UnsetLabel { ids, label: a.label.clone() } } else { Command::SetLabel { ids, label: a.label.clone() } };
+                send(cx, cmd)
+            }))
+            .on_action(cx.listener(|this, a: &DeleteLabel, window, cx| this.delete_label(a.name.clone(), window, cx)))
             .on_action(cx.listener(|this, a: &CustomizeLabel, window, cx| {
                 if sheet_up(window, cx) {
                     return;
@@ -686,6 +734,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowLogger, _, cx| this.show_tab(crate::state::Tab::Logger, cx)))
             .on_action(cx.listener(|_, _: &ToggleAltSpeed, _, cx| send(cx, Command::ToggleAltSpeed)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| this.check_for_updates(window, cx)))
+            .on_action(cx.listener(|_, _: &ViewRows, _, cx| send(cx, Command::SetSettings(patch("compactList", false)))))
+            .on_action(cx.listener(|_, _: &ViewCompact, _, cx| send(cx, Command::SetSettings(patch("compactList", true)))))
             .on_action(cx.listener(|this, _: &ThemeLight, _, cx| this.set_theme("classic", cx)))
             .on_action(cx.listener(|this, _: &ThemeDark, _, cx| this.set_theme("graphite", cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| {
@@ -732,6 +782,28 @@ impl Render for Workspace {
                 });
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.add_files(paths.paths().to_vec(), window, cx)))
+            // A slim title of our own, centred over the toolbar; it moves the
+            // window as a title bar does.
+            .when(cfg!(target_os = "macos"), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(6.))
+                        .h(px(30.))
+                        .bg(p.chrome)
+                        .text_size(crate::theme::TEXT_META)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink)
+                        .child(crate::icons::bold_icon("logo", 15., p.accent_hover))
+                        .child("ztorrent")
+                        .on_mouse_down(MouseButton::Left, |ev, window, _| {
+                            if ev.click_count >= 2 { window.titlebar_double_click() } else { window.start_window_move() }
+                        }),
+                )
+            })
             .child(toolbar)
             .child(
                 div()
@@ -781,4 +853,19 @@ pub fn reveal_label() -> &'static str {
 /// exception -- its Add sheet stacks rather than being dropped.
 fn sheet_up(window: &mut Window, cx: &mut App) -> bool {
     window.has_active_dialog(cx)
+}
+
+/// Writes a torrent's .torrent file to `dest`. A failure -- a magnet still
+/// fetching its metadata, a folder that cannot be written -- is said, not
+/// dropped; success is recorded in the log.
+pub(crate) fn save_torrent_file(id: String, dest: PathBuf, window: &mut Window, cx: &mut App) {
+    let answer = ask(cx, |reply| Command::SaveTorrentFile { id, dest, reply });
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let Ok(Err(err)) = answer.await else { return };
+        let _ = handle.update(cx, |_, window, cx| {
+            let _shown = window.prompt(PromptLevel::Warning, "Could not save the .torrent file.", Some(&err), &["OK"], cx);
+        });
+    })
+    .detach();
 }

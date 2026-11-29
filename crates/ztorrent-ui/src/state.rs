@@ -199,7 +199,7 @@ impl AppState {
             .rows
             .iter()
             .filter(|r| self.category.matches(r))
-            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q) || r.label.to_lowercase().contains(&q))
+            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q) || r.labels.iter().any(|l| l.to_lowercase().contains(&q)))
             .collect();
         let key = if columns::find(&self.sort_key).is_some() { self.sort_key.as_str() } else { "#" };
         rows.sort_by(|a, b| {
@@ -207,6 +207,16 @@ impl AppState {
             if self.sort_desc { o.reverse() } else { o }
         });
         rows
+    }
+
+    /// Drops selected torrents the list no longer shows, so Remove and the
+    /// rest never reach a row hidden by the filter or the search. True when
+    /// the selection changed.
+    pub fn keep_visible_selection(&mut self) -> bool {
+        let visible: std::collections::HashSet<String> = self.visible_rows().into_iter().map(|r| r.id.clone()).collect();
+        let before = self.selection.len();
+        self.selection.retain(|id| visible.contains(id));
+        self.selection.len() != before
     }
 
     pub fn count(&self, cat: &Category) -> usize {

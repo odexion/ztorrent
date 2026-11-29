@@ -101,6 +101,9 @@ pub struct Settings {
     pub notify_on_complete: bool,
     #[serde(deserialize_with = "lenient::bool")]
     pub show_speed_in_dock: bool,
+    /// The torrent list as the old one-line table instead of two-line rows.
+    #[serde(deserialize_with = "lenient::bool")]
+    pub compact_list: bool,
     /// Session only -- never restored from disk and never written to it.
     #[serde(deserialize_with = "lenient::bool")]
     pub alt_speed_enabled: bool,
@@ -126,6 +129,9 @@ pub struct Settings {
     /// The user's own search sources.
     #[serde(deserialize_with = "lenient::list")]
     pub search_custom_sources: Vec<crate::model::CustomSource>,
+    /// Searches the user starred to run again with one click.
+    #[serde(deserialize_with = "lenient::list")]
+    pub search_favorites: Vec<SearchFavorite>,
     /// "jackett" or "prowlarr"
     #[serde(deserialize_with = "lenient::string")]
     pub search_indexer_kind: String,
@@ -180,6 +186,7 @@ impl Default for Settings {
             confirm_on_delete: true,
             notify_on_complete: true,
             show_speed_in_dock: true,
+            compact_list: false,
             alt_speed_enabled: false,
             alt_download_rate: 100,
             alt_upload_rate: 20,
@@ -189,6 +196,7 @@ impl Default for Settings {
             search_max_results: 40,
             search_hide_dead: true,
             search_custom_sources: Vec::new(),
+            search_favorites: Vec::new(),
             search_indexer_kind: "jackett".into(),
             search_indexer_url: String::new(),
             search_indexer_key: String::new(),
@@ -322,6 +330,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn search_favorites_save_and_skip_junk() {
+        let s = Settings::default().patched(&patch("searchFavorites", json!([{"query": "Severance", "category": "tv"}, 7])));
+        assert_eq!(s.search_favorites, [SearchFavorite { query: "Severance".into(), category: "tv".into() }]);
+        let back: Settings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back.search_favorites, s.search_favorites);
+    }
+
+    #[test]
     fn search_sources_toggle_by_id() {
         let s = Settings::default();
         assert!(s.search_source_enabled("archive"));
@@ -436,4 +452,12 @@ mod tests {
         normalise_patch(&s, &mut moved);
         assert_eq!(s.patched(&moved).last_save_path, "");
     }
+}
+
+/// A starred search: the words and the category they were searched in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchFavorite {
+    pub query: String,
+    pub category: String,
 }

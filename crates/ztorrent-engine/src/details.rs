@@ -80,7 +80,7 @@ impl Engine {
             order: t.order(),
             state: t.state(),
             error: t.error_text(),
-            label: t.rec.label.clone(),
+            labels: t.rec.label_list(),
             save_path: t.rec.save_path.clone(),
             size: length,
             wanted_size: t.wanted_size(),

@@ -690,6 +690,13 @@ impl Engine {
         self.pump_queue();
     }
 
+    /// A label as the library already spells it: "Movie" is "movie" when that
+    /// one exists, so case never splits a label in two.
+    fn same_label(&self, label: &str) -> String {
+        let lower = label.to_lowercase();
+        self.store.data.labels.iter().find(|l| l.to_lowercase() == lower).cloned().unwrap_or_else(|| label.to_string())
+    }
+
     fn remember_label(&mut self, label: &str) {
         if label.is_empty() || self.store.data.labels.iter().any(|l| l == label) {
             return;
@@ -739,6 +746,7 @@ impl Engine {
                 if name.is_empty() {
                     return;
                 }
+                let name = self.same_label(&name);
                 match style.filter(|s| !s.symbol.is_empty() || !s.color.is_empty()) {
                     Some(s) => {
                         self.store.data.label_styles.insert(name, s);
@@ -781,9 +789,10 @@ impl Engine {
                         .map_err(|e| e.to_string())
                         .and_then(|bytes| std::fs::write(&dest, bytes).map_err(|e| e.to_string())),
                 };
-                if result.is_ok() {
-                    let name = self.index(&id).map(|i| self.torrents[i].rec.name.clone()).unwrap_or_default();
-                    self.log(format!("Saved \"{name}\" as {}", dest.display()), LogLevel::Info);
+                let name = self.index(&id).map(|i| self.torrents[i].rec.name.clone()).unwrap_or_default();
+                match &result {
+                    Ok(()) => self.log(format!("Saved \"{name}\" as {}", dest.display()), LogLevel::Info),
+                    Err(err) => self.log(format!("Could not save \"{name}\" as {}: {err}", dest.display()), LogLevel::Error),
                 }
                 let _ = reply.send(result);
             }
@@ -827,13 +836,46 @@ impl Engine {
                 self.send_tick();
             }
             Command::SetLabel { ids, label } => {
+                let label = self.same_label(&label);
+                let lower = label.to_lowercase();
                 for id in &ids {
                     if let Some(i) = self.index(id) {
-                        self.torrents[i].rec.label = label.clone();
+                        let rec = &mut self.torrents[i].rec;
+                        let mut labels = rec.label_list();
+                        if label.is_empty() {
+                            labels.clear();
+                        } else if !labels.iter().any(|l| l.to_lowercase() == lower) {
+                            labels.push(label.clone());
+                        }
+                        rec.set_labels(labels);
                     }
                 }
                 self.remember_label(&label);
                 self.persist();
+                self.send_tick();
+            }
+            Command::UnsetLabel { ids, label } => {
+                for id in &ids {
+                    if let Some(i) = self.index(id) {
+                        let rec = &mut self.torrents[i].rec;
+                        let labels = rec.label_list().into_iter().filter(|l| *l != label).collect();
+                        rec.set_labels(labels);
+                    }
+                }
+                self.persist();
+                self.send_tick();
+            }
+            Command::DeleteLabel { name } => {
+                for t in &mut self.torrents {
+                    let labels = t.rec.label_list();
+                    if labels.contains(&name) {
+                        t.rec.set_labels(labels.into_iter().filter(|l| *l != name).collect());
+                    }
+                }
+                self.store.data.labels.retain(|l| *l != name);
+                self.store.data.label_styles.shift_remove(&name);
+                self.persist();
+                self.emit_library();
                 self.send_tick();
             }
             Command::SetSequential { id, on } => {
@@ -1172,6 +1214,8 @@ impl Engine {
         }
 
         let settings = self.store.settings().clone();
+        let mut options = options;
+        options.label = self.same_label(options.label.trim());
         let order = self.order_seq;
         self.order_seq += 1;
         let files = (!meta.files.is_empty()).then(|| {

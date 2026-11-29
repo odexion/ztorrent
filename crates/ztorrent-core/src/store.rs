@@ -57,6 +57,9 @@ pub struct Store {
     pub data: StateData,
     secrets: Option<Box<dyn SecretCodec>>,
     dirty_since: Option<Instant>,
+    /// The file was there but could be neither read nor set aside: nothing is
+    /// written over it this run, so the library in it is not lost.
+    keep_file: bool,
 }
 
 impl Store {
@@ -65,24 +68,29 @@ impl Store {
         let file = dir.join(STATE_FILE);
         let tmp = dir.join(format!("{STATE_FILE}.tmp"));
         let legacy_file = find_legacy(&dir, &file);
-        let mut store = Store { dir, file, tmp, legacy_file, data: StateData::default(), secrets, dirty_since: None };
+        let mut store = Store { dir, file, tmp, legacy_file, data: StateData::default(), secrets, dirty_since: None, keep_file: false };
         store.data = store.read();
         store
     }
 
-    fn read(&self) -> StateData {
+    fn read(&mut self) -> StateData {
         let source = self.legacy_file.as_deref().unwrap_or(&self.file);
         let text = fs::read_to_string(source).ok();
         let parsed = text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_object);
         // A file that is there but cannot be read is set aside before anything
         // is written over it: starting empty is survivable, losing the library
         // to the first save afterwards is not. A legacy file is never written to.
-        if parsed.is_none() && text.is_some() && self.legacy_file.is_none() {
+        // That includes a file that is there but not text we could read at
+        // all (bad UTF-8, no permission, locked by another program).
+        if parsed.is_none() && (text.is_some() || self.file.exists()) && self.legacy_file.is_none() {
             let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
             let backup = self.dir.join(format!("{STATE_FILE}.corrupt-{millis}"));
             match fs::rename(&self.file, &backup) {
                 Ok(()) => eprintln!("[store] {} could not be read; kept it as {}", self.file.display(), backup.display()),
-                Err(err) => eprintln!("[store] {} could not be read, nor set aside: {err}", self.file.display()),
+                Err(err) => {
+                    eprintln!("[store] {} could not be read, nor set aside: {err}; it will not be written over", self.file.display());
+                    self.keep_file = true;
+                }
             }
         }
         let parsed = parsed.unwrap_or_else(|| Value::Object(Map::new()));
@@ -214,6 +222,9 @@ impl Store {
 
     pub fn flush(&mut self) {
         self.dirty_since = None;
+        if self.keep_file {
+            return;
+        }
         if let Err(err) = self.write_atomically() {
             eprintln!("[store] save failed: {err}");
         } else {
@@ -391,6 +402,33 @@ mod tests {
             .collect();
         assert_eq!(kept.len(), 1, "the unreadable file was set aside, not overwritten");
         assert_eq!(fs::read_to_string(kept[0].path()).unwrap(), "{ not json");
+
+        // Not text at all is set aside the same way, not saved over.
+        let binary = tempfile::tempdir().unwrap();
+        fs::write(binary.path().join(STATE_FILE), [0xff, 0xfe, 0x00, 0x7b]).unwrap();
+        let mut store = Store::open(binary.path(), None);
+        assert!(store.data.torrents.is_empty());
+        store.flush();
+        let kept: Vec<_> = fs::read_dir(binary.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{STATE_FILE}.corrupt-")))
+            .collect();
+        assert_eq!(kept.len(), 1, "bytes that are not UTF-8 were set aside too");
+        assert_eq!(fs::read(kept[0].path()).unwrap(), [0xff, 0xfe, 0x00, 0x7b]);
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_set_aside_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(STATE_FILE), r#"{"labels":["old"]}"#).unwrap();
+        let mut store = Store::open(dir.path(), None);
+        // What a failed rename onto the backup name leaves behind.
+        store.keep_file = true;
+        store.data.labels.push("new".into());
+        store.save();
+        store.flush();
+        assert_eq!(fs::read_to_string(dir.path().join(STATE_FILE)).unwrap(), r#"{"labels":["old"]}"#);
     }
 
     #[test]
