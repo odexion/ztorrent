@@ -599,7 +599,13 @@ fn updates_check_and_restart(cx: &mut TestAppContext) {
 
     h.update_events.send(UpdateStatus { state: UpdateState::Ready, version: Some("0.6.0".into()), installable: true, ..Default::default() }).unwrap();
     h.settle();
-    h.click("sb-update");
+    // On macOS the update sits in the title and its menu sends InstallUpdate;
+    // elsewhere it is the status-bar pill.
+    if cfg!(target_os = "macos") {
+        h.act(crate::actions::InstallUpdate);
+    } else {
+        h.click("sb-update");
+    }
     assert!(h.cx.has_pending_prompt(), "restart asks first");
     h.cx.simulate_prompt_answer("Restart");
     h.settle();
@@ -713,4 +719,27 @@ fn a_favourite_runs_even_while_a_search_is_going(cx: &mut TestAppContext) {
     h.click("favorite-0");
     let searches: Vec<String> = h.sent().into_iter().filter_map(|c| if let Command::Search { query, .. } = c { Some(query) } else { None }).collect();
     assert_eq!(searches, ["alpha", "Severance"], "the favourite supersedes the search still running");
+}
+
+#[gpui::test]
+fn search_results_go_to_the_folder_shown_and_it_can_be_changed(cx: &mut TestAppContext) {
+    let mut b = boot();
+    b.settings.last_save_path = "/films".into();
+    let mut h = harness(cx, b.clone());
+    h.cx.update(|_, cx| cx.global_mut::<crate::dialogs::Library>().settings = b.settings.clone());
+    h.act(SearchOnline);
+    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.settle();
+    h.cx.simulate_input("open movie");
+    h.cx.simulate_keystrokes("enter");
+    h.settle();
+    let Some(Command::Search { reply, .. }) = h.commands.try_iter().find(|c| matches!(c, Command::Search { .. })) else { panic!("searched") };
+    let hit = |n: &str| ztorrent_core::SearchResult { source: "archive".into(), title: n.into(), link: format!("magnet:?xt=urn:btih:{}", n.repeat(40)), size: 1, seeders: Some(1), leechers: None };
+    reply.send(ztorrent_core::SearchOutcome { results: vec![hit("a"), hit("b")], failures: vec![] }).unwrap();
+    h.settle();
+    h.click("search-tick-all");
+    assert!(h.cx.debug_bounds("search-save-to").is_some(), "the folder is shown, with a way to change it");
+    h.click("add-selected");
+    let paths: Vec<Option<String>> = h.sent().into_iter().filter_map(|c| if let Command::Add { options, .. } = c { Some(options.save_path) } else { None }).collect();
+    assert_eq!(paths, [Some("/films".to_string()), Some("/films".to_string())], "both go where the bar said");
 }

@@ -612,6 +612,9 @@ if mv {t} "$backup" 2>/dev/null; then
   if ditto {p} {t}; then
     /usr/bin/xattr -dr com.apple.quarantine {t} 2>/dev/null || true
     rm -rf "$backup"
+    # A fresh date on the bundle tells Finder and the Dock to read its icon
+    # again; otherwise they keep showing the old version's from their cache.
+    touch {t} 2>/dev/null || true
     # The staged copy is about to be deleted; Launch Services must not keep
     # serving .torrent's icon from it. The installed copy is the one to know.
     if [ -x {ls} ]; then
@@ -732,6 +735,7 @@ mod tests {
         assert!(s.contains("mv \"$backup\" '/Applications/ztorrent.app'"), "rolls back a failed copy");
         assert!(s.contains("lsregister -u '/tmp/it'\\''s/new.app'"), "forgets the staged copy");
         assert!(s.contains("lsregister -f '/Applications/ztorrent.app'"), "registers the installed copy");
+        assert!(s.contains("touch '/Applications/ztorrent.app'"), "refreshes the cached icon");
     }
 
     #[test]

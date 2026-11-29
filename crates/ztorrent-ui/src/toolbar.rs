@@ -79,7 +79,7 @@ impl Workspace {
                 .text_size(FONT_SIZE)
                 .font_weight(FontWeight::MEDIUM)
                 .gap(px(6.))
-                .when(!primary, |d| d.border_1().border_color(p.accent).child(icon("globe", 15., fg)))
+                .when(!primary, |d| d.border_1().border_color(p.accent).child(crate::icons::bold_icon("search-online", 16., fg)))
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.opacity(0.85))
                 .child(label)

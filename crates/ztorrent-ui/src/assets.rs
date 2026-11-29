@@ -19,7 +19,7 @@ icons!(
     "downloading", "error", "feeds", "files", "film", "filter", "flag", "flame", "folder", "gamepad", "globe",
     "graduation", "half-left", "half-right", "headphones", "heart", "image", "inactive", "info", "key",
     "label", "leaf", "lock", "logger", "logo", "magnet", "mic", "monitor", "music", "pause", "peers", "pieces",
-    "pin", "preferences", "queue-down", "queue-up", "remove", "restart", "ring", "rocket", "search", "seeding", "sort",
+    "pin", "preferences", "queue-down", "queue-up", "remove", "restart", "ring", "rocket", "search", "search-online", "seeding", "sort",
     "speed", "star", "start", "stop", "terminal", "torrents", "tracker", "trophy", "tv", "up",
 );
 

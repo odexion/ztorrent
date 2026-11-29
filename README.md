@@ -168,8 +168,8 @@ trackers, peers and DHT of the torrents you add; to the search sources you turn
 on, when you search; and to GitHub, to check for a new version (turn that off in
 **Preferences ▸ General ▸ Updates**). The full notice is in [PRIVACY.md](PRIVACY.md).
 
-[mac-arm]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-mac-arm64.dmg
-[mac-x64]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-mac-x64.dmg
-[win]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-win-x64.exe
-[linux-appimage]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-linux-x86_64.AppImage
-[linux-deb]: https://github.com/odexion/ztorrent/releases/download/v0.8.0/ztorrent-0.8.0-linux-amd64.deb
+[mac-arm]: https://github.com/odexion/ztorrent/releases/download/v0.8.1/ztorrent-0.8.1-mac-arm64.dmg
+[mac-x64]: https://github.com/odexion/ztorrent/releases/download/v0.8.1/ztorrent-0.8.1-mac-x64.dmg
+[win]: https://github.com/odexion/ztorrent/releases/download/v0.8.1/ztorrent-0.8.1-win-x64.exe
+[linux-appimage]: https://github.com/odexion/ztorrent/releases/download/v0.8.1/ztorrent-0.8.1-linux-x86_64.AppImage
+[linux-deb]: https://github.com/odexion/ztorrent/releases/download/v0.8.1/ztorrent-0.8.1-linux-amd64.deb

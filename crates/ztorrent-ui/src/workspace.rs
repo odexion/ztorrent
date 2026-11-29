@@ -596,6 +596,7 @@ impl Render for Workspace {
         let grid = self.render_grid(window, cx).into_any_element();
         let detail = self.render_detail(window, cx).into_any_element();
         let status = self.render_status_bar(window, cx).into_any_element();
+        let title = self.render_title_strip(cx).into_any_element();
 
         div()
             .id("workspace")
@@ -734,6 +735,16 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowLogger, _, cx| this.show_tab(crate::state::Tab::Logger, cx)))
             .on_action(cx.listener(|_, _: &ToggleAltSpeed, _, cx| send(cx, Command::ToggleAltSpeed)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| this.check_for_updates(window, cx)))
+            .on_action(cx.listener(|this, _: &InstallUpdate, window, cx| this.on_update_click(window, cx)))
+            .on_action(cx.listener(|this, _: &WhatsNew, _, cx| {
+                cx.open_url(&format!("https://github.com/odexion/ztorrent/releases/tag/v{}", this.version));
+            }))
+            .on_action(cx.listener(|this, _: &OpenDownloadFolder, _, cx| {
+                let dir = std::path::PathBuf::from(&this.state.settings.download_path);
+                if dir.is_dir() {
+                    cx.open_with_system(&dir);
+                }
+            }))
             .on_action(cx.listener(|_, _: &ViewRows, _, cx| send(cx, Command::SetSettings(patch("compactList", false)))))
             .on_action(cx.listener(|_, _: &ViewCompact, _, cx| send(cx, Command::SetSettings(patch("compactList", true)))))
             .on_action(cx.listener(|this, _: &ThemeLight, _, cx| this.set_theme("classic", cx)))
@@ -782,28 +793,9 @@ impl Render for Workspace {
                 });
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.add_files(paths.paths().to_vec(), window, cx)))
-            // A slim title of our own, centred over the toolbar; it moves the
-            // window as a title bar does.
-            .when(cfg!(target_os = "macos"), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.))
-                        .h(px(30.))
-                        .bg(p.chrome)
-                        .text_size(crate::theme::TEXT_META)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.ink)
-                        .child(crate::icons::bold_icon("logo", 15., p.accent_hover))
-                        .child("ztorrent")
-                        .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                            if ev.click_count >= 2 { window.titlebar_double_click() } else { window.start_window_move() }
-                        }),
-                )
-            })
+            // A slim title of our own, centred over the toolbar: name, version
+            // and any update. It moves the window as a title bar does.
+            .when(cfg!(target_os = "macos"), |d| d.child(title))
             .child(toolbar)
             .child(
                 div()

@@ -1085,8 +1085,9 @@ impl SearchSheet {
             return;
         }
         if let [link] = links.as_slice() {
+            let save_path = self.settings.offered_save_path().to_string();
             window.close_dialog(cx);
-            open_add(window, cx, TorrentSource::parse(link), None);
+            open_add(window, cx, TorrentSource::parse(link), Some(save_path));
             return;
         }
         let save_path = self.settings.offered_save_path().to_string();
@@ -1746,18 +1747,50 @@ impl SearchSheet {
         if size > 0 {
             what.push_str(&format!(" · {}", fmt::bytes(size as f64, true)));
         }
-        if ticked > 1 {
-            what.push_str(&format!(" → {folder}"));
-        }
         let label = if ticked == 1 { "Add…".to_string() } else { format!("Add {ticked} Torrents") };
+        // Where the torrents go, and a way to change it: the folder is the one
+        // the Add sheet would offer, and a new pick is remembered the same way.
+        let hover = p.hover;
+        let this = cx.entity();
+        let start = self.settings.offered_save_path().to_string();
+        let save_to = div()
+            .id("search-save-to")
+            .debug_selector(|| "search-save-to".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .max_w(px(260.))
+            .h(CONTROL_SM_H)
+            .px(px(8.))
+            .rounded(RADIUS)
+            .border_1()
+            .border_color(p.line_hard)
+            .bg(p.bg)
+            .text_color(p.ink)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .child(icon("folder", 13., p.ink_dim))
+            .child(div().min_w_0().truncate().child(folder.clone()))
+            .child(crate::icons::bold_icon("chevron-down", 11., p.ink_faint))
+            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(format!("Saving to {folder} -- click to choose another folder")).build(window, cx))
+            .on_click(move |_, window, cx| {
+                let this = this.clone();
+                pick(window, cx, Pick::Folder, panel("Save Torrents In", &start), move |paths, _, cx| {
+                    let dir = paths[0].to_string_lossy().into_owned();
+                    this.update(cx, |s, cx| s.set("lastSavePath", dir, cx));
+                });
+            });
         Some(
             selection_bar(p, what)
                 .mt(px(10.))
+                .child(div().flex_none().text_color(p.ink_dim).child("Save to"))
+                .child(save_to)
                 .child(button("clear-selection").label("Clear").small().h(CONTROL_SM_H).ghost().on_click(cx.listener(|this, _, _, cx| {
                     this.selected.clear();
                     cx.notify();
                 })))
-                .child(button("add-selected").label(label).small().h(CONTROL_SM_H).primary().loading(self.adding).on_click(cx.listener(|this, _, window, cx| this.add_selected(window, cx)))),
+                .child(div().debug_selector(|| "add-selected".into()).child(button("add-selected").label(label).small().h(CONTROL_SM_H).primary().loading(self.adding).on_click(cx.listener(|this, _, window, cx| this.add_selected(window, cx))))),
         )
     }
 }
@@ -1810,7 +1843,7 @@ impl Render for SearchSheet {
                 .mb(px(6.))
                 .px(px(8.))
                 .text_size(TEXT_META)
-                .child(div().flex_none().mr(px(4.)).child(Checkbox::new("tick-all").checked(all_ticked).on_click(cx.listener(move |this, on: &bool, _, cx| {
+                .child(div().flex_none().mr(px(4.)).debug_selector(|| "search-tick-all".into()).child(Checkbox::new("tick-all").checked(all_ticked).on_click(cx.listener(move |this, on: &bool, _, cx| {
                     for link in &shown_links {
                         if *on {
                             this.selected.insert(link.clone());
