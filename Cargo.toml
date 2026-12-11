@@ -28,3 +28,8 @@ codegen-units = 1
 debug = false
 strip = true
 incremental = false
+
+# Dependencies (GPUI above all) are far too slow unoptimised: scrolling in a
+# debug build stutters. Optimise them, keep our own crates quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 2

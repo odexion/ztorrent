@@ -44,7 +44,11 @@ pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
             MenuItem::action("Exit", Quit),
         ]);
     }
-    menus.push(Menu { name: "File".into(), items: file, disabled: false });
+    menus.push(Menu {
+        name: "File".into(),
+        items: file,
+        disabled: false,
+    });
 
     use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll as InputSelectAll, Undo};
     menus.push(Menu {
@@ -85,16 +89,28 @@ pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
         disabled: false,
     });
 
-    let delete: Vec<MenuItem> = labels.iter().map(|l| MenuItem::action(l.clone(), DeleteLabel { name: l.clone() })).collect();
+    let delete: Vec<MenuItem> = labels
+        .iter()
+        .map(|l| MenuItem::action(l.clone(), DeleteLabel { name: l.clone() }))
+        .collect();
     let none = delete.is_empty();
     menus.push(Menu {
         name: "Labels".into(),
         items: vec![
             MenuItem::action("New Label…", NewLabel),
             MenuItem::separator(),
-            MenuItem::submenu(Menu { name: "Delete Label".into(), items: delete, disabled: none }),
+            MenuItem::submenu(Menu {
+                name: "Delete Label".into(),
+                items: delete,
+                disabled: none,
+            }),
             MenuItem::separator(),
-            MenuItem::action("Remove All Labels from Selection", SetLabel { label: String::new() }),
+            MenuItem::action(
+                "Remove All Labels from Selection",
+                SetLabel {
+                    label: String::new(),
+                },
+            ),
         ],
         disabled: false,
     });
@@ -102,7 +118,8 @@ pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
     menus.push(Menu {
         name: "Options".into(),
         items: vec![
-            MenuItem::action("Alternate Speed Limits", ToggleAltSpeed).checked(settings.alt_speed_enabled),
+            MenuItem::action("Alternate Speed Limits", ToggleAltSpeed)
+                .checked(settings.alt_speed_enabled),
             MenuItem::separator(),
             MenuItem::action("Preferences…", Preferences),
         ],
@@ -134,18 +151,34 @@ pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
     menus.push(Menu {
         name: "Window".into(),
         items: if mac {
-            vec![MenuItem::action("Minimize", Minimize), MenuItem::action("Zoom", Zoom)]
+            vec![
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Zoom", Zoom),
+            ]
         } else {
-            vec![MenuItem::action("Minimize", Minimize), MenuItem::action("Close", CloseWindow)]
+            vec![
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Close", CloseWindow),
+            ]
         },
         disabled: false,
     });
 
-    let mut help = vec![MenuItem::action("ztorrent Help", About), MenuItem::action("Sample Torrents Folder", SampleTorrents)];
+    let mut help = vec![
+        MenuItem::action("ztorrent Help", About),
+        MenuItem::action("Sample Torrents Folder", SampleTorrents),
+    ];
     if !mac {
-        help.extend([MenuItem::separator(), MenuItem::action("Check for Updates…", CheckForUpdates)]);
+        help.extend([
+            MenuItem::separator(),
+            MenuItem::action("Check for Updates…", CheckForUpdates),
+        ]);
     }
-    menus.push(Menu { name: "Help".into(), items: help, disabled: false });
+    menus.push(Menu {
+        name: "Help".into(),
+        items: help,
+        disabled: false,
+    });
 
     cx.set_menus(menus);
 }

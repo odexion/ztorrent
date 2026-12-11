@@ -6,8 +6,8 @@ use crate::state::AppState;
 use crate::theme::{FONT_SIZE, Theme};
 use gpui::prelude::*;
 use gpui::*;
-use gpui_component::input::{InputEvent, InputState};
 use gpui_component::WindowExt as _;
+use gpui_component::input::{InputEvent, InputState};
 use gpui_component::native_menu::NativeMenu;
 use std::path::PathBuf;
 use ztorrent_core::command::{Bootstrap, Command, TorrentSource};
@@ -21,9 +21,19 @@ pub struct DraggedTorrents {
 }
 
 pub enum Resize {
-    Column { key: &'static str, start_x: f32, start_w: f32 },
-    Sidebar { start_x: f32, start_w: f32 },
-    Detail { start_y: f32, start_h: f32 },
+    Column {
+        key: &'static str,
+        start_x: f32,
+        start_w: f32,
+    },
+    Sidebar {
+        start_x: f32,
+        start_w: f32,
+    },
+    Detail {
+        start_y: f32,
+        start_h: f32,
+    },
 }
 
 pub struct Workspace {
@@ -47,8 +57,20 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(boot: Bootstrap, version: String, events: flume::Receiver<Event>, updates: flume::Receiver<ztorrent_core::update::UpdateStatus>, opens: flume::Receiver<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let boot_log = boot.log.iter().map(|l| (l.time, l.message.clone())).collect();
+    pub fn new(
+        boot: Bootstrap,
+        version: String,
+        events: flume::Receiver<Event>,
+        updates: flume::Receiver<ztorrent_core::update::UpdateStatus>,
+        opens: flume::Receiver<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let boot_log = boot
+            .log
+            .iter()
+            .map(|l| (l.time, l.message.clone()))
+            .collect();
         let (state, columns_changed) = AppState::new(boot);
         if columns_changed {
             send(cx, Command::SetColumns(state.columns_record()));
@@ -77,24 +99,33 @@ impl Workspace {
         let tasks = vec![
             cx.spawn(async move |this, cx| {
                 while let Ok(event) = events.recv_async().await {
-                    if this.update(cx, |this, cx| this.on_event(event, cx)).is_err() {
+                    if this
+                        .update(cx, |this, cx| this.on_event(event, cx))
+                        .is_err()
+                    {
                         break;
                     }
                 }
             }),
             cx.spawn(async move |this, cx| {
                 while let Ok(status) = updates.recv_async().await {
-                    if this.update(cx, |this, cx| {
-                        this.update = Some(status);
-                        cx.notify();
-                    }).is_err() {
+                    if this
+                        .update(cx, |this, cx| {
+                            this.update = Some(status);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
             }),
             cx.spawn_in(window, async move |this, cx| {
                 while let Ok(source) = opens.recv_async().await {
-                    if this.update_in(cx, |this, window, cx| this.open_source(source, window, cx)).is_err() {
+                    if this
+                        .update_in(cx, |this, window, cx| this.open_source(source, window, cx))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -105,7 +136,9 @@ impl Workspace {
         // goes back on top each time, since the preference -- not the OS -- decides.
         let settings = state.settings.clone();
         cx.defer_in(window, move |_, _, cx| crate::apply_theme(&settings, cx));
-        let appearance = cx.observe_window_appearance(window, |this: &mut Workspace, _, cx| this.appearance_changed(cx));
+        let appearance = cx.observe_window_appearance(window, |this: &mut Workspace, _, cx| {
+            this.appearance_changed(cx)
+        });
         let mut subscriptions = subscriptions;
         subscriptions.push(appearance);
         let list_focus = cx.focus_handle();
@@ -131,7 +164,11 @@ impl Workspace {
 
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::Tick { rows, globals, details } => {
+            Event::Tick {
+                rows,
+                globals,
+                details,
+            } => {
                 if self.state.apply_tick(rows, globals, details.map(|d| *d)) {
                     self.sync_selection(cx);
                 }
@@ -150,7 +187,10 @@ impl Workspace {
                     self.log_scroll.scroll_to_bottom();
                 }
             }
-            Event::LibraryChanged { labels, label_styles } => {
+            Event::LibraryChanged {
+                labels,
+                label_styles,
+            } => {
                 cx.global_mut::<crate::dialogs::Library>().labels = labels.clone();
                 crate::menus::set_menus(&self.state.settings, &labels, cx);
                 // A deleted label cannot stay the sidebar's choice.
@@ -163,9 +203,12 @@ impl Workspace {
                 self.state.label_styles = label_styles;
             }
             Event::SettingsChanged(settings) => {
-                let theme_changed = settings.theme != self.state.settings.theme;
+                let theme_changed = settings.theme != self.state.settings.theme || settings.accent != self.state.settings.accent;
                 if settings.auto_update != self.state.settings.auto_update {
-                    bridge::update(cx, ztorrent_core::update::UpdateCommand::SetAutomatic(settings.auto_update));
+                    bridge::update(
+                        cx,
+                        ztorrent_core::update::UpdateCommand::SetAutomatic(settings.auto_update),
+                    );
                 }
                 self.state.settings = settings.clone();
                 cx.global_mut::<crate::dialogs::Library>().settings = settings.clone();
@@ -189,13 +232,22 @@ impl Workspace {
         if !cfg!(target_os = "macos") {
             return;
         }
-        let active: Vec<_> = self.state.rows.iter().filter(|r| r.state == State::Downloading).collect();
+        let active: Vec<_> = self
+            .state
+            .rows
+            .iter()
+            .filter(|r| r.state == State::Downloading)
+            .collect();
         if !self.state.settings.show_speed_in_dock || active.is_empty() {
             return crate::platform::set_badge(None);
         }
         let total: f64 = active.iter().map(|r| r.size as f64).sum();
         let got: f64 = active.iter().map(|r| r.size as f64 * r.done).sum();
-        let pct = if total > 0.0 { (got / total * 100.0).round() } else { 0.0 };
+        let pct = if total > 0.0 {
+            (got / total * 100.0).round()
+        } else {
+            0.0
+        };
         crate::platform::set_badge(Some(&format!("{pct}%")));
     }
 
@@ -203,15 +255,35 @@ impl Workspace {
     pub fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use ztorrent_core::update::{UpdateCommand, UpdateState};
         let (tx, rx) = futures_channel::oneshot::channel();
-        bridge::update(cx, UpdateCommand::Check { manual: true, reply: Some(tx) });
+        bridge::update(
+            cx,
+            UpdateCommand::Check {
+                manual: true,
+                reply: Some(tx),
+            },
+        );
         let version = self.version.clone();
         cx.spawn_in(window, async move |_, cx| {
             let Ok(status) = rx.await else { return };
             let _ = cx.update(|window, cx| {
                 if status.state == UpdateState::Idle {
-                    let _ = window.prompt(PromptLevel::Info, &format!("ztorrent {version} is up to date."), None, &["OK"], cx);
-                } else if let Some(err) = status.error.filter(|_| status.state == UpdateState::Error) {
-                    let _ = window.prompt(PromptLevel::Warning, "Could not check for updates.", Some(&err), &["OK"], cx);
+                    let _ = window.prompt(
+                        PromptLevel::Info,
+                        &format!("ztorrent {version} is up to date."),
+                        None,
+                        &["OK"],
+                        cx,
+                    );
+                } else if let Some(err) =
+                    status.error.filter(|_| status.state == UpdateState::Error)
+                {
+                    let _ = window.prompt(
+                        PromptLevel::Warning,
+                        "Could not check for updates.",
+                        Some(&err),
+                        &["OK"],
+                        cx,
+                    );
                 }
             });
         })
@@ -224,15 +296,35 @@ impl Workspace {
         let Some(u) = self.update.clone() else { return };
         match (u.state, u.error_from) {
             (UpdateState::Available, _) if !u.installable => {
-                let tag = u.version.as_deref().map(|v| format!("tag/v{v}")).unwrap_or_else(|| "latest".into());
-                cx.open_url(&format!("https://github.com/odexion/ztorrent/releases/{tag}"));
+                let tag = u
+                    .version
+                    .as_deref()
+                    .map(|v| format!("tag/v{v}"))
+                    .unwrap_or_else(|| "latest".into());
+                cx.open_url(&format!(
+                    "https://github.com/odexion/ztorrent/releases/{tag}"
+                ));
             }
             (UpdateState::Available, _) => bridge::update(cx, UpdateCommand::Download),
-            (UpdateState::Error, Some(UpdateStep::Download)) => bridge::update(cx, UpdateCommand::Check { manual: true, reply: None }),
+            (UpdateState::Error, Some(UpdateStep::Download)) => bridge::update(
+                cx,
+                UpdateCommand::Check {
+                    manual: true,
+                    reply: None,
+                },
+            ),
             (UpdateState::Ready, _) => {
                 let version = u.version.unwrap_or_default();
-                let message = format!("ztorrent {version} is ready to install. ztorrent will close, update itself and open again. Downloads resume where they left off.");
-                let answer = window.prompt(PromptLevel::Info, "Restart to update", Some(&message), &["Restart", "Cancel"], cx);
+                let message = format!(
+                    "ztorrent {version} is ready to install. ztorrent will close, update itself and open again. Downloads resume where they left off."
+                );
+                let answer = window.prompt(
+                    PromptLevel::Info,
+                    "Restart to update",
+                    Some(&message),
+                    &["Restart", "Cancel"],
+                    cx,
+                );
                 cx.spawn(async move |_, cx| {
                     if answer.await != Ok(0) {
                         return;
@@ -300,36 +392,81 @@ impl Workspace {
         }
     }
 
-    pub fn row_context_menu(&mut self, id: &str, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn row_context_menu(
+        &mut self,
+        id: &str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.state.is_selected(id) {
             self.state.select(id, false, false);
             self.sync_selection(cx);
         }
         let single = self.state.selection.len() == 1;
-        let Some(row) = self.state.row(id).cloned() else { return };
+        let Some(row) = self.state.row(id).cloned() else {
+            return;
+        };
         // Each label toggles; a tick means every selected torrent has it.
-        let selected: Vec<ztorrent_core::Row> = self.state.selection.iter().filter_map(|i| self.state.row(i).cloned()).collect();
-        let mut labels = NativeMenu::new().menu("Remove All Labels", Box::new(SetLabel { label: String::new() })).separator();
+        let selected: Vec<ztorrent_core::Row> = self
+            .state
+            .selection
+            .iter()
+            .filter_map(|i| self.state.row(i).cloned())
+            .collect();
+        let mut labels = NativeMenu::new()
+            .menu(
+                "Remove All Labels",
+                Box::new(SetLabel {
+                    label: String::new(),
+                }),
+            )
+            .separator();
         for l in &self.state.labels {
             let on = !selected.is_empty() && selected.iter().all(|r| r.labels.contains(l));
             labels = labels.menu_with_check(l.clone(), on, Box::new(SetLabel { label: l.clone() }));
         }
         labels = labels.separator().menu("New Label…", Box::new(NewLabel));
         let item = |menu: NativeMenu, label: &str, action: Box<dyn Action>, enabled: bool| {
-            if enabled { menu.menu(label.to_string(), action) } else { menu.menu_with_disabled(label.to_string(), true, action) }
+            if enabled {
+                menu.menu(label.to_string(), action)
+            } else {
+                menu.menu_with_disabled(label.to_string(), true, action)
+            }
         };
         let mut bandwidth = NativeMenu::new();
         bandwidth = item(bandwidth, "Move Up Queue", Box::new(QueueUp), single);
         bandwidth = item(bandwidth, "Move Down Queue", Box::new(QueueDown), single).separator();
         bandwidth = if single {
-            bandwidth.menu_with_check("Download Sequentially", row.sequential, Box::new(ToggleSequential))
+            bandwidth.menu_with_check(
+                "Download Sequentially",
+                row.sequential,
+                Box::new(ToggleSequential),
+            )
         } else {
             bandwidth.menu_with_disabled("Download Sequentially", true, Box::new(ToggleSequential))
         };
-        let mut menu = NativeMenu::new().menu("Start", Box::new(Start)).menu("Pause", Box::new(Pause)).menu("Stop", Box::new(Stop)).separator().menu("Force Re-Check", Box::new(Recheck));
-        menu = item(menu, "Update Tracker", Box::new(Reannounce), single).separator().menu("Remove", Box::new(Remove)).menu("Remove And Delete Data…", Box::new(RemoveData)).separator();
-        menu = menu.submenu("Bandwidth Allocation", bandwidth).submenu("Labels", labels).separator();
-        menu = item(menu, "Open Containing Folder", Box::new(RevealFolder), single);
+        let mut menu = NativeMenu::new()
+            .menu("Start", Box::new(Start))
+            .menu("Pause", Box::new(Pause))
+            .menu("Stop", Box::new(Stop))
+            .separator()
+            .menu("Force Re-Check", Box::new(Recheck));
+        menu = item(menu, "Update Tracker", Box::new(Reannounce), single)
+            .separator()
+            .menu("Remove", Box::new(Remove))
+            .menu("Remove And Delete Data…", Box::new(RemoveData))
+            .separator();
+        menu = menu
+            .submenu("Bandwidth Allocation", bandwidth)
+            .submenu("Labels", labels)
+            .separator();
+        menu = item(
+            menu,
+            "Open Containing Folder",
+            Box::new(RevealFolder),
+            single,
+        );
         menu = item(menu, "Copy Magnet URI", Box::new(CopyMagnet), single);
         menu = item(menu, "Save .torrent As…", Box::new(SaveTorrentAs), single).separator();
         menu = item(menu, "Properties…", Box::new(Properties), single);
@@ -345,9 +482,18 @@ impl Workspace {
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        let Some(r) = self.state.first_selected() else { return };
+        let Some(r) = self.state.first_selected() else {
+            return;
+        };
         let ids = self.ids();
-        let cmd = if matches!(r.state, ztorrent_core::State::Paused | ztorrent_core::State::Stopped) { Command::Start(ids) } else { Command::Pause(ids) };
+        let cmd = if matches!(
+            r.state,
+            ztorrent_core::State::Paused | ztorrent_core::State::Stopped
+        ) {
+            Command::Start(ids)
+        } else {
+            Command::Pause(ids)
+        };
         send(cx, cmd);
     }
 
@@ -364,7 +510,11 @@ impl Workspace {
         cx.spawn(async move |_, cx| {
             if let Ok(Some(resolved)) = rx.await {
                 let _ = cx.update(|cx| {
-                    if resolved.exists { cx.reveal_path(&resolved.target) } else { cx.open_with_system(&resolved.save_path) }
+                    if resolved.exists {
+                        cx.reveal_path(&resolved.target)
+                    } else {
+                        cx.open_with_system(&resolved.save_path)
+                    }
                 });
             }
         })
@@ -375,8 +525,19 @@ impl Workspace {
     /// file's name, so one that would run as a program is never started by a
     /// double-click: that shows it in Finder instead. Open from the menu asks,
     /// offering the same.
-    pub fn open_file(&mut self, id: String, index: usize, double_click: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = ask(cx, |reply| Command::ResolvePath { id, file: Some(index), reply });
+    pub fn open_file(
+        &mut self,
+        id: String,
+        index: usize,
+        double_click: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rx = ask(cx, |reply| Command::ResolvePath {
+            id,
+            file: Some(index),
+            reply,
+        });
         cx.spawn_in(window, async move |_, cx| {
             let Ok(Some(resolved)) = rx.await else { return };
             if !resolved.exists {
@@ -423,14 +584,35 @@ impl Workspace {
         if !self.state.settings.confirm_on_delete {
             return send(cx, Command::Remove { ids, delete_data });
         }
-        let names: Vec<String> = ids.iter().filter_map(|id| self.state.row(id).map(|r| r.name.clone())).collect();
-        let what = if ids.len() == 1 { format!("\"{}\"", names.first().cloned().unwrap_or_default()) } else { format!("{} torrents", ids.len()) };
-        let (message, detail, button) = if delete_data {
-            (format!("Remove {what} and delete the downloaded data?"), "The files are deleted permanently, not moved to the Trash — this cannot be undone.", "Delete Data")
+        let names: Vec<String> = ids
+            .iter()
+            .filter_map(|id| self.state.row(id).map(|r| r.name.clone()))
+            .collect();
+        let what = if ids.len() == 1 {
+            format!("\"{}\"", names.first().cloned().unwrap_or_default())
         } else {
-            (format!("Remove {what} from the list?"), "The downloaded files will be left on disk.", "Remove")
+            format!("{} torrents", ids.len())
         };
-        let answer = window.prompt(PromptLevel::Warning, &message, Some(detail), &[button, "Cancel"], cx);
+        let (message, detail, button) = if delete_data {
+            (
+                format!("Remove {what} and delete the downloaded data?"),
+                "The files are deleted permanently, not moved to the Trash — this cannot be undone.",
+                "Delete Data",
+            )
+        } else {
+            (
+                format!("Remove {what} from the list?"),
+                "The downloaded files will be left on disk.",
+                "Remove",
+            )
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &message,
+            Some(detail),
+            &[button, "Cancel"],
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             if answer.await == Ok(0) {
                 let _ = cx.update(|cx| send(cx, Command::Remove { ids, delete_data }));
@@ -441,14 +623,29 @@ impl Workspace {
 
     /// Asks first only when torrents wear the label; an unused one just goes.
     pub fn delete_label(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let used = self.state.rows.iter().filter(|r| r.labels.contains(&name)).count();
+        let used = self
+            .state
+            .rows
+            .iter()
+            .filter(|r| r.labels.contains(&name))
+            .count();
         if used == 0 {
             return send(cx, Command::DeleteLabel { name });
         }
-        let on = if used == 1 { "1 torrent".to_string() } else { format!("{used} torrents") };
+        let on = if used == 1 {
+            "1 torrent".to_string()
+        } else {
+            format!("{used} torrents")
+        };
         let message = format!("Delete the label \"{name}\"?");
         let detail = format!("It comes off {on}. The torrents and their files stay.");
-        let answer = window.prompt(PromptLevel::Warning, &message, Some(&detail), &["Delete Label", "Cancel"], cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &message,
+            Some(&detail),
+            &["Delete Label", "Cancel"],
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             if answer.await == Ok(0) {
                 let _ = cx.update(|cx| send(cx, Command::DeleteLabel { name }));
@@ -457,7 +654,12 @@ impl Workspace {
         .detach();
     }
 
-    pub fn new_label(&mut self, ids: Option<Vec<String>>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn new_label(
+        &mut self,
+        ids: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if sheet_up(window, cx) {
             return;
         }
@@ -466,11 +668,24 @@ impl Workspace {
             // The style goes first, so the label appears already wearing it;
             // the default look is left unstored.
             if (style.symbol.as_str(), style.color.as_str()) != tag_style(None) {
-                send(cx, Command::SetLabelStyle { name: name.clone(), style: Some(style) });
+                send(
+                    cx,
+                    Command::SetLabelStyle {
+                        name: name.clone(),
+                        style: Some(style),
+                    },
+                );
             }
             // With nothing selected this still creates the label, empty.
-            send(cx, Command::SetLabel { ids: ids.clone(), label: name });
-        });    }
+            send(
+                cx,
+                Command::SetLabel {
+                    ids: ids.clone(),
+                    label: name,
+                },
+            );
+        });
+    }
 
     /// A torrent handed to the app from outside: a double-clicked file, a magnet
     /// link, a second launch, or a drop.
@@ -480,12 +695,21 @@ impl Workspace {
         if source.is_empty() {
             return;
         }
-        let source = source.strip_prefix("file://").map(|p| percent_decode(p)).unwrap_or(source);
+        let source = source
+            .strip_prefix("file://")
+            .map(|p| percent_decode(p))
+            .unwrap_or(source);
         crate::dialogs::open_add(window, cx, TorrentSource::parse(&source), None);
     }
 
     fn add_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let paths: Vec<PathBuf> = paths.into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))).collect();
+        let paths: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+            })
+            .collect();
         match paths.len() {
             0 => {}
             1 => crate::dialogs::open_add(window, cx, TorrentSource::Path(paths[0].clone()), None),
@@ -499,7 +723,12 @@ impl Workspace {
     /// and putting the saved theme back would undo the preview at once.
     pub(crate) fn appearance_changed(&mut self, cx: &mut Context<Self>) {
         let mut shown = self.state.settings.clone();
-        shown.theme = if cx.global::<Theme>().dark { "graphite" } else { "classic" }.into();
+        shown.theme = if cx.global::<Theme>().dark {
+            "graphite"
+        } else {
+            "classic"
+        }
+        .into();
         crate::apply_theme(&shown, cx);
     }
 
@@ -513,8 +742,14 @@ impl Workspace {
         let Some(resize) = &self.resize else { return };
         let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
         match *resize {
-            Resize::Column { key, start_x, start_w } => self.state.set_width(key, start_w + x - start_x),
-            Resize::Sidebar { start_x, start_w } => self.sidebar_w = (start_w + x - start_x).clamp(120., 400.),
+            Resize::Column {
+                key,
+                start_x,
+                start_w,
+            } => self.state.set_width(key, start_w + x - start_x),
+            Resize::Sidebar { start_x, start_w } => {
+                self.sidebar_w = (start_w + x - start_x).clamp(120., 400.)
+            }
             Resize::Detail { start_y, start_h } => {
                 let max = f32::from(window.viewport_size().height) - 190.;
                 self.detail_h = (start_h - (y - start_y)).clamp(90., max.max(90.));
@@ -569,7 +804,10 @@ impl Render for Workspace {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                    this.resize = Some(Resize::Sidebar { start_x: f32::from(ev.position.x), start_w: this.sidebar_w });
+                    this.resize = Some(Resize::Sidebar {
+                        start_x: f32::from(ev.position.x),
+                        start_w: this.sidebar_w,
+                    });
                 }),
             );
         let splitter_h = div()
@@ -587,7 +825,10 @@ impl Render for Workspace {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                    this.resize = Some(Resize::Detail { start_y: f32::from(ev.position.y), start_h: this.detail_h });
+                    this.resize = Some(Resize::Detail {
+                        start_y: f32::from(ev.position.y),
+                        start_h: this.detail_h,
+                    });
                 }),
             );
 
@@ -856,7 +1097,13 @@ pub(crate) fn save_torrent_file(id: String, dest: PathBuf, window: &mut Window, 
     cx.spawn(async move |cx| {
         let Ok(Err(err)) = answer.await else { return };
         let _ = handle.update(cx, |_, window, cx| {
-            let _shown = window.prompt(PromptLevel::Warning, "Could not save the .torrent file.", Some(&err), &["OK"], cx);
+            let _shown = window.prompt(
+                PromptLevel::Warning,
+                "Could not save the .torrent file.",
+                Some(&err),
+                &["OK"],
+                cx,
+            );
         });
     })
     .detach();

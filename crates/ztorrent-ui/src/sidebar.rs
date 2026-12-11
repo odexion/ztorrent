@@ -9,41 +9,66 @@ use ztorrent_core::command::Command;
 use ztorrent_core::{Category, tag_style};
 
 impl Workspace {
-    pub fn render_sidebar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_sidebar(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = Theme::get(cx).clone();
         let categories = [
-            (Category::Downloading, "Downloading", "downloading", p.ic_downloading()),
-            (Category::Seeding, "Seeding", "seeding", p.ic_seeding()),
-            (Category::Completed, "Completed", "completed", p.ic_completed()),
-            (Category::Active, "Active", "active", p.ic_active()),
-            (Category::Inactive, "Inactive", "inactive", p.ic_inactive()),
+            (
+                Category::Downloading,
+                "Downloading",
+                "nav-downloading",
+                p.ink,
+            ),
+            (Category::Seeding, "Seeding", "nav-seeding", p.ink),
+            (Category::Completed, "Completed", "nav-completed", p.ink),
+            (Category::Active, "Active", "nav-active", p.ink),
+            (Category::Inactive, "Inactive", "nav-inactive", p.ink),
         ];
 
-        let mut torrents = div().flex().flex_col().gap(px(1.)).child(self.tree_item(&p, Category::All, "Torrents", "torrents", p.ink_dim, true, false, cx));
+        let mut torrents = div().flex().flex_col().gap(px(1.)).child(self.tree_item(
+            &p,
+            Category::All,
+            "Torrents",
+            "torrents",
+            p.ink_dim,
+            true,
+            false,
+            cx,
+        ));
         for (cat, label, ic, color) in categories {
             torrents = torrents.child(self.tree_item(&p, cat, label, ic, color, false, true, cx));
         }
 
-        let mut labels = div()
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .child(
-                div()
-                    .h(NAV_ROW_H)
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .text_size(crate::theme::TEXT_CAPTION)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.ink_faint)
-                    .child("LABELS"),
-            )
-            .child(self.tree_item(&p, Category::NoLabel, "No Label", "label", p.ink_dim, false, true, cx));
+        let mut labels = div().flex().flex_col().gap(px(1.)).child(
+            div()
+                .h(NAV_ROW_H)
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                // A heading, drawn like the Torrents row above it so the two
+                // groups read as siblings.
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.ink)
+                .child(bold_icon("nav-labels", 16., p.ink_dim))
+                .child("Labels"),
+        );
         for name in self.state.labels.clone() {
             let (symbol, color) = tag_style(self.state.label_styles.get(&name));
             let color = p.tag(color);
-            labels = labels.child(self.tree_item(&p, Category::Label(name.clone()), &name, symbol, color, false, true, cx));
+            labels = labels.child(self.tree_item(
+                &p,
+                Category::Label(name.clone()),
+                &name,
+                symbol,
+                color,
+                false,
+                true,
+                cx,
+            ));
         }
         // Not a category, just an affordance -- quieter than the real labels.
         labels = labels.child(
@@ -69,20 +94,66 @@ impl Workspace {
                     this.new_label(Some(dragged.ids.clone()), window, cx)
                 })),
         );
+        // The app's own bucket, not a label anyone made: set off below the
+        // user's labels so it doesn't read as one of them.
+        labels = labels
+            .child(div().h(px(1.)).mx(px(10.)).my(px(4.)).bg(p.line_soft))
+            .child(self.tree_item(
+                &p,
+                Category::NoLabel,
+                "No Label",
+                "nav-nolabel",
+                p.ink_dim,
+                false,
+                true,
+                cx,
+            ));
+
+        // Settings is about the app, not the torrents: pinned under the
+        // filters, apart from them, rather than in the toolbar of actions.
+        let settings = div()
+            .id("sidebar-settings")
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(NAV_ROW_H)
+            .px(px(10.))
+            .rounded(RADIUS)
+            .text_color(p.ink_dim)
+            .hover(|s| s.bg(p.hover).text_color(p.ink))
+            .child(bold_icon("nav-settings", 16., p.ink_dim))
+            .child("Settings")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::Preferences), cx));
 
         div()
-            .id("sidebar")
             .flex()
             .flex_col()
-            .gap(px(16.))
             .h_full()
-            .overflow_y_scroll()
-            .py(px(10.))
-            .px(px(8.))
             .bg(p.sidebar)
             .text_size(FONT_SIZE)
-            .child(torrents)
-            .child(labels)
+            .child(
+                div()
+                    .id("sidebar")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(16.))
+                    .overflow_y_scroll()
+                    .py(px(10.))
+                    .px(px(8.))
+                    .child(torrents)
+                    .child(labels),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .border_t_1()
+                    .border_color(p.line_soft)
+                    .child(settings),
+            )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -111,14 +182,32 @@ impl Workspace {
             .pl(px(if child { 16. } else { 10. }))
             .pr(px(10.))
             .rounded(RADIUS)
-            .text_color(p.ink)
+            .text_color(if cat == Category::NoLabel {
+                p.ink_dim
+            } else {
+                p.ink
+            })
             .when(selected || root, |d| d.font_weight(FontWeight::MEDIUM))
             // The chosen filter is filled with the accent, as Finder marks its sidebar.
             .when(selected, |d| d.bg(p.accent).text_color(gpui::white()))
             .when(!selected, |d| d.hover(|s| s.bg(p2.hover)))
-            .child(bold_icon(ic, 16., if selected { gpui::white() } else { color }))
+            .child(bold_icon(
+                ic,
+                16.,
+                if selected { gpui::white() } else { color },
+            ))
             .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
-            .child(div().text_size(TEXT_META).text_color(if selected { gpui::white().opacity(0.8) } else { p.ink_faint }).font_features(crate::theme::tabular()).child(count.to_string()))
+            .child(
+                div()
+                    .text_size(TEXT_META)
+                    .text_color(if selected {
+                        gpui::white().opacity(0.8)
+                    } else {
+                        p.ink_faint
+                    })
+                    .font_features(crate::theme::tabular())
+                    .child(count.to_string()),
+            )
             .on_click(cx.listener({
                 let cat = cat.clone();
                 move |this, _, _, cx| {
@@ -135,7 +224,13 @@ impl Workspace {
             el = el
                 .drag_over::<DraggedTorrents>(move |s, _, _, _| drop_target(s, &p3))
                 .on_drop(cx.listener(move |this, dragged: &DraggedTorrents, _, cx| {
-                    crate::bridge::send(cx, Command::SetLabel { ids: dragged.ids.clone(), label: target.clone() });
+                    crate::bridge::send(
+                        cx,
+                        Command::SetLabel {
+                            ids: dragged.ids.clone(),
+                            label: target.clone(),
+                        },
+                    );
                     this.dragging = None;
                 }));
         }
@@ -143,9 +238,15 @@ impl Workspace {
             let name = name.clone();
             el = el.on_mouse_down(MouseButton::Right, move |ev, window, cx| {
                 NativeMenu::new()
-                    .menu(format!("Customize \"{name}\"…"), Box::new(CustomizeLabel { name: name.clone() }))
+                    .menu(
+                        format!("Customize \"{name}\"…"),
+                        Box::new(CustomizeLabel { name: name.clone() }),
+                    )
                     .separator()
-                    .menu(format!("Delete \"{name}\"…"), Box::new(DeleteLabel { name: name.clone() }))
+                    .menu(
+                        format!("Delete \"{name}\"…"),
+                        Box::new(DeleteLabel { name: name.clone() }),
+                    )
                     .show(ev.position, window, cx);
             });
         }

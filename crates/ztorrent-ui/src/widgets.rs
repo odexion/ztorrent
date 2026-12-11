@@ -23,22 +23,44 @@ pub struct PickOption {
 /// Actions travel from the focused element up, and while a sheet is open the
 /// focus is usually on the dialog around it, above the view's handler. So the
 /// view's own focus handle is focused first, putting the handler on that path.
-pub fn with_menu(el: Stateful<Div>, field: &'static str, options: Vec<(String, String)>, selected: String, focus: &FocusHandle) -> Stateful<Div> {
+pub fn with_menu(
+    el: Stateful<Div>,
+    field: &'static str,
+    options: Vec<(String, String)>,
+    selected: String,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
     let focus = focus.clone();
-    el.cursor_pointer().on_mouse_down(MouseButton::Left, move |ev, window, cx| {
-        window.focus(&focus, cx);
-        let mut menu = NativeMenu::new();
-        for (value, label) in &options {
-            menu = menu.menu_with_check(label.clone(), *value == selected, Box::new(PickOption { field: field.into(), value: value.clone() }));
-        }
-        menu.show(ev.position, window, cx);
-        cx.stop_propagation();
-    })
+    el.cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
+            window.focus(&focus, cx);
+            let mut menu = NativeMenu::new();
+            for (value, label) in &options {
+                menu = menu.menu_with_check(
+                    label.clone(),
+                    *value == selected,
+                    Box::new(PickOption {
+                        field: field.into(),
+                        value: value.clone(),
+                    }),
+                );
+            }
+            menu.show(ev.position, window, cx);
+            cx.stop_propagation();
+        })
 }
 
 /// A dropdown drawn as a field that opens a native menu, as a <select> does
 /// on macOS.
-pub fn dropdown(p: &Palette, id: &str, current: String, field: &'static str, options: Vec<(String, String)>, selected: String, focus: &FocusHandle) -> Stateful<Div> {
+pub fn dropdown(
+    p: &Palette,
+    id: &str,
+    current: String,
+    field: &'static str,
+    options: Vec<(String, String)>,
+    selected: String,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
     let hover = p.hover;
     let selector = format!("dd-{id}");
     let el = div()
@@ -74,7 +96,11 @@ pub fn filter_pill<V: 'static>(
     cx: &mut Context<V>,
     clear: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
-    let selected = options.iter().find(|(_, l)| Some(l) == value.as_ref()).map(|(v, _)| v.clone()).unwrap_or_default();
+    let selected = options
+        .iter()
+        .find(|(_, l)| Some(l) == value.as_ref())
+        .map(|(v, _)| v.clone())
+        .unwrap_or_default();
     let mut options = options;
     options.insert(0, (String::new(), format!("Any {}", name.to_lowercase())));
     let hover = p.hover;
@@ -99,13 +125,22 @@ pub fn filter_pill<V: 'static>(
                 .rounded_full()
                 .hover(move |s| s.bg(hover))
                 .child("×")
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    clear(this, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                })),
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        clear(this, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ),
         ),
-        None => pill.border_1().border_dashed().border_color(p.line_hard).text_color(p.ink_dim).hover(move |s| s.bg(hover)).child(format!("+ {name}")),
+        None => pill
+            .border_1()
+            .border_dashed()
+            .border_color(p.line_hard)
+            .text_color(p.ink_dim)
+            .hover(move |s| s.bg(hover))
+            .child(format!("+ {name}")),
     };
     with_menu(pill, field, options, selected, focus)
 }
@@ -129,7 +164,12 @@ pub fn list_row(p: &Palette, id: impl Into<ElementId>, ticked: bool) -> Stateful
 
 /// A row's second line: small, quiet text with its parts spaced apart.
 pub fn meta_line(p: &Palette) -> Div {
-    div().flex().items_center().gap(px(10.)).text_size(TEXT_META).text_color(p.ink_dim)
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .text_size(TEXT_META)
+        .text_color(p.ink_dim)
 }
 
 /// A coloured dot before a status: how well seeded, or what state a torrent
@@ -149,7 +189,13 @@ pub fn seed_health(p: &Palette, seeds: Option<u32>) -> Hsla {
 
 /// A small grey tag, such as `S06E11`, `1080p` or a label name.
 pub fn tag(p: &Palette, text: impl Into<SharedString>) -> Div {
-    div().flex_none().px(px(6.)).rounded(px(4.)).bg(p.sunken).text_color(p.ink_dim).child(text.into())
+    div()
+        .flex_none()
+        .px(px(6.))
+        .rounded(px(4.))
+        .bg(p.sunken)
+        .text_color(p.ink_dim)
+        .child(text.into())
 }
 
 /// The bar that appears once rows are ticked: what is ticked on the left,
@@ -177,7 +223,9 @@ pub fn count(n: impl Into<u64>, one: &str, many: &str) -> String {
 /// A path with the home folder written as `~`.
 pub fn tilde(path: &str) -> String {
     match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && path.starts_with(&home) => format!("~{}", &path[home.len()..]),
+        Ok(home) if !home.is_empty() && path.starts_with(&home) => {
+            format!("~{}", &path[home.len()..])
+        }
         _ => path.to_string(),
     }
 }

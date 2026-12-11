@@ -6,8 +6,14 @@
 use crate::actions::accel;
 use crate::bridge::{ask, send};
 use crate::icons::icon;
-use crate::widgets::{count, dot, dropdown, filter_pill, list_row, meta_line, seed_health, selection_bar, tag, tilde, with_menu};
-use crate::theme::{CONTROL_H, CONTROL_SM_H, MONO, NAV_ROW_H, Palette, RADIUS, RADIUS_LG, TEXT_CAPTION, TEXT_META, TEXT_TITLE, Theme, tabular};
+use crate::theme::{
+    CONTROL_H, CONTROL_SM_H, MONO, NAV_ROW_H, Palette, RADIUS, RADIUS_LG, TEXT_CAPTION, TEXT_META,
+    TEXT_TITLE, Theme, tabular,
+};
+use crate::widgets::{
+    count, dot, dropdown, filter_pill, list_row, meta_line, seed_health, selection_bar, tag, tilde,
+    with_menu,
+};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants};
@@ -44,38 +50,62 @@ enum Confirm {
     Close,
 }
 
-fn open<V: Render>(window: &mut Window, cx: &mut App, width: f32, view: Entity<V>, confirm: Confirm) {
+fn open<V: Render>(
+    window: &mut Window,
+    cx: &mut App,
+    width: f32,
+    view: Entity<V>,
+    confirm: Confirm,
+) {
     open_with(window, cx, width, view, confirm, true);
 }
 
 /// A sheet a click beside it does not close. For one the user works in for a
 /// while and leaves to fetch something from another app: the click that brings
 /// the window back lands beside the sheet, and must not throw away their work.
-fn open_sticky<V: Render>(window: &mut Window, cx: &mut App, width: f32, view: Entity<V>, confirm: Confirm) {
+fn open_sticky<V: Render>(
+    window: &mut Window,
+    cx: &mut App,
+    width: f32,
+    view: Entity<V>,
+    confirm: Confirm,
+) {
     open_with(window, cx, width, view, confirm, false);
 }
 
-fn open_with<V: Render>(window: &mut Window, cx: &mut App, width: f32, view: Entity<V>, confirm: Confirm, backdrop_closes: bool) {
+fn open_with<V: Render>(
+    window: &mut Window,
+    cx: &mut App,
+    width: f32,
+    view: Entity<V>,
+    confirm: Confirm,
+    backdrop_closes: bool,
+) {
     crate::debug(format!("open dialog ({width}px)"));
     let confirm = Rc::new(confirm);
     window.open_dialog(cx, move |dialog, _, _| {
         let confirm = confirm.clone();
-        dialog.w(px(width)).close_button(false).overlay_closable(backdrop_closes).child(view.clone()).on_ok(move |_, window, cx| match confirm.as_ref() {
-            // Closed the way a sheet closes itself, which is the path that gives
-            // focus back to the window -- closing from inside the key handler left
-            // nothing focused, and every menu command after it went nowhere.
-            Confirm::Close => {
-                window.defer(cx, |window, cx| window.close_dialog(cx));
-                false
-            }
-            Confirm::With(f) => {
-                // Run after the dialog layer has finished handling the key, since
-                // confirming usually closes the sheet.
-                let f = f.clone();
-                window.defer(cx, move |window, cx| f(window, cx));
-                false
-            }
-        })
+        dialog
+            .w(px(width))
+            .close_button(false)
+            .overlay_closable(backdrop_closes)
+            .child(view.clone())
+            .on_ok(move |_, window, cx| match confirm.as_ref() {
+                // Closed the way a sheet closes itself, which is the path that gives
+                // focus back to the window -- closing from inside the key handler left
+                // nothing focused, and every menu command after it went nowhere.
+                Confirm::Close => {
+                    window.defer(cx, |window, cx| window.close_dialog(cx));
+                    false
+                }
+                Confirm::With(f) => {
+                    // Run after the dialog layer has finished handling the key, since
+                    // confirming usually closes the sheet.
+                    let f = f.clone();
+                    window.defer(cx, move |window, cx| f(window, cx));
+                    false
+                }
+            })
     });
 }
 
@@ -85,11 +115,21 @@ fn button(id: impl Into<ElementId>) -> Button {
 }
 
 fn title(p: &Palette, text: impl Into<SharedString>) -> Div {
-    div().pb(px(14.)).text_size(TEXT_TITLE).font_weight(FontWeight::SEMIBOLD).text_color(p.ink).child(text.into())
+    div()
+        .pb(px(14.))
+        .text_size(TEXT_TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.ink)
+        .child(text.into())
 }
 
 fn legend(p: &Palette, text: &str) -> Div {
-    div().mb(px(10.)).text_size(TEXT_CAPTION).font_weight(FontWeight::SEMIBOLD).text_color(p.ink_faint).child(text.to_uppercase())
+    div()
+        .mb(px(10.))
+        .text_size(TEXT_CAPTION)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.ink_faint)
+        .child(text.to_uppercase())
 }
 
 fn frow(p: &Palette, label: &str, content: impl IntoElement) -> Div {
@@ -98,7 +138,13 @@ fn frow(p: &Palette, label: &str, content: impl IntoElement) -> Div {
         .items_center()
         .gap(px(12.))
         .mb(px(10.))
-        .child(div().w(px(LABEL_W)).flex_none().text_color(p.ink_dim).child(label.trim_end_matches(':').to_string()))
+        .child(
+            div()
+                .w(px(LABEL_W))
+                .flex_none()
+                .text_color(p.ink_dim)
+                .child(label.trim_end_matches(':').to_string()),
+        )
         .child(div().flex_1().min_w_0().child(content))
 }
 
@@ -108,23 +154,43 @@ const LABEL_W: f32 = 140.;
 /// A titled group of settings in a light rounded box, as macOS Settings lays
 /// them out.
 fn card(p: &Palette, title: &str, body: Div) -> Div {
-    div()
-        .mb(px(18.))
-        .child(legend(p, title))
-        .child(div().px(px(14.)).pt(px(12.)).pb(px(2.)).rounded(RADIUS_LG).border_1().border_color(p.line).child(body))
+    div().mb(px(18.)).child(legend(p, title)).child(
+        div()
+            .px(px(14.))
+            .pt(px(12.))
+            .pb(px(2.))
+            .rounded(RADIUS_LG)
+            .border_1()
+            .border_color(p.line)
+            .child(body),
+    )
 }
 
 /// A quiet line of explanation under a tick box, lined up with its text.
 fn note(p: &Palette, text: &str) -> Div {
-    div().ml(px(24.)).mt(px(-6.)).mb(px(10.)).text_size(TEXT_META).text_color(p.ink_faint).child(text.to_string())
+    div()
+        .ml(px(24.))
+        .mt(px(-6.))
+        .mb(px(10.))
+        .text_size(TEXT_META)
+        .text_color(p.ink_faint)
+        .child(text.to_string())
 }
 
 fn hint(p: &Palette, text: &str) -> Div {
-    div().ml(px(LABEL_W + 12.)).mt(px(-4.)).mb(px(10.)).text_size(TEXT_META).text_color(p.ink_faint).child(text.to_string())
+    div()
+        .ml(px(LABEL_W + 12.))
+        .mt(px(-4.))
+        .mb(px(10.))
+        .text_size(TEXT_META)
+        .text_color(p.ink_faint)
+        .child(text.to_string())
 }
 
 fn error_line(p: &Palette, error: &Option<String>) -> Option<Div> {
-    error.as_ref().map(|e| div().mt(px(6.)).text_color(p.err).child(e.clone()))
+    error
+        .as_ref()
+        .map(|e| div().mt(px(6.)).text_color(p.err).child(e.clone()))
 }
 
 /// The row of buttons that ends a sheet, with the keys that do the same on
@@ -138,11 +204,21 @@ fn footer(p: &Palette, keys: &str) -> Div {
         .pt(px(14.))
         .border_t_1()
         .border_color(p.line)
-        .child(div().text_size(TEXT_CAPTION).text_color(p.ink_faint).child(keys.to_string()))
+        .child(
+            div()
+                .text_size(TEXT_CAPTION)
+                .text_color(p.ink_faint)
+                .child(keys.to_string()),
+        )
         .child(div().flex_1())
 }
 
-fn text_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {
+fn text_input(
+    window: &mut Window,
+    cx: &mut App,
+    value: &str,
+    placeholder: &str,
+) -> Entity<InputState> {
     let value = value.to_string();
     let placeholder = placeholder.to_string();
     cx.new(|cx| {
@@ -198,10 +274,26 @@ pub fn pick(
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         let picked: Vec<PathBuf> = match kind {
-            Pick::File => dialog.pick_file().await.map(|f| vec![f.path().to_path_buf()]).unwrap_or_default(),
-            Pick::Files => dialog.pick_files().await.map(|fs| fs.iter().map(|f| f.path().to_path_buf()).collect()).unwrap_or_default(),
-            Pick::Folder => dialog.pick_folder().await.map(|f| vec![f.path().to_path_buf()]).unwrap_or_default(),
-            Pick::Save => dialog.save_file().await.map(|f| vec![f.path().to_path_buf()]).unwrap_or_default(),
+            Pick::File => dialog
+                .pick_file()
+                .await
+                .map(|f| vec![f.path().to_path_buf()])
+                .unwrap_or_default(),
+            Pick::Files => dialog
+                .pick_files()
+                .await
+                .map(|fs| fs.iter().map(|f| f.path().to_path_buf()).collect())
+                .unwrap_or_default(),
+            Pick::Folder => dialog
+                .pick_folder()
+                .await
+                .map(|f| vec![f.path().to_path_buf()])
+                .unwrap_or_default(),
+            Pick::Save => dialog
+                .save_file()
+                .await
+                .map(|f| vec![f.path().to_path_buf()])
+                .unwrap_or_default(),
         };
         if picked.is_empty() {
             return;
@@ -223,14 +315,24 @@ pub fn panel(title: &str, start: &str) -> rfd::AsyncFileDialog {
 /// Picks a folder into a text field.
 fn browse_into(window: &mut Window, cx: &mut App, title: &str, input: Entity<InputState>) {
     let start = read(&input, cx);
-    pick(window, cx, Pick::Folder, panel(title, &start), move |paths, window, cx| {
-        let dir = paths[0].to_string_lossy().into_owned();
-        input.update(cx, |s, cx| s.set_value(dir, window, cx));
-    });
+    pick(
+        window,
+        cx,
+        Pick::Folder,
+        panel(title, &start),
+        move |paths, window, cx| {
+            let dir = paths[0].to_string_lossy().into_owned();
+            input.update(cx, |s, cx| s.set_value(dir, window, cx));
+        },
+    );
 }
 
 fn browse_button(id: &'static str, title: &'static str, input: Entity<InputState>) -> Button {
-    button(id).label("Browse…").small().h(CONTROL_SM_H).on_click(move |_, window, cx: &mut App| browse_into(window, cx, title, input.clone()))
+    button(id)
+        .label("Browse…")
+        .small()
+        .h(CONTROL_SM_H)
+        .on_click(move |_, window, cx: &mut App| browse_into(window, cx, title, input.clone()))
 }
 
 // ------------------------------------------------------------------ prompt
@@ -260,22 +362,57 @@ impl Render for PromptSheet {
             .flex()
             .flex_col()
             .child(title(&p, self.title.clone()))
-            .child(div().mb(px(6.)).text_color(p.ink_dim).child(self.label.clone()))
+            .child(
+                div()
+                    .mb(px(6.))
+                    .text_color(p.ink_dim)
+                    .child(self.label.clone()),
+            )
             .child(Input::new(&self.input).h(CONTROL_H))
             .child(
                 footer(&p, "Esc to cancel · ↵ to confirm")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "prompt-ok".into()).child(button("ok").label("OK").primary().on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "prompt-ok".into()).child(
+                            button("ok").label("OK").primary().on_click(
+                                cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                            ),
+                        ),
+                    ),
             )
     }
 }
 
-pub fn prompt<V: 'static>(window: &mut Window, cx: &mut Context<V>, title: &str, label: &str, value: &str, ok: impl Fn(String, &mut App) + 'static) {
+pub fn prompt<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    title: &str,
+    label: &str,
+    value: &str,
+    ok: impl Fn(String, &mut App) + 'static,
+) {
     let input = text_input(window, cx, value, "");
     let (title, label) = (title.to_string(), label.to_string());
-    let sheet = cx.new(|_| PromptSheet { title, label, input: input.clone(), on_ok: Rc::new(ok) });
+    let sheet = cx.new(|_| PromptSheet {
+        title,
+        label,
+        input: input.clone(),
+        on_ok: Rc::new(ok),
+    });
     let target = sheet.clone();
-    open(window, cx, 400., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.submit(window, cx)))));
+    open(
+        window,
+        cx,
+        400.,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.submit(window, cx))
+        })),
+    );
     input.update(cx, |s, cx| s.focus(window, cx));
 }
 
@@ -295,8 +432,21 @@ impl Render for NoticeSheet {
             .flex_col()
             .child(title(&p, self.title.clone()))
             .child(div().text_color(p.err).child(self.message.clone()))
-            .child(div().mt(px(6.)).text_color(p.ink_dim).child(self.detail.clone()))
-            .child(footer(&p, "Esc or ↵ to close").child(div().debug_selector(|| "close".into()).child(button("close").label("Close").on_click(|_, window, cx| window.close_dialog(cx)))))
+            .child(
+                div()
+                    .mt(px(6.))
+                    .text_color(p.ink_dim)
+                    .child(self.detail.clone()),
+            )
+            .child(
+                footer(&p, "Esc or ↵ to close").child(
+                    div().debug_selector(|| "close".into()).child(
+                        button("close")
+                            .label("Close")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+                ),
+            )
     }
 }
 
@@ -322,20 +472,37 @@ pub struct AddSheet {
 /// The "Add New Torrent" sheet: destination, contents, and start options.
 /// `save_path` overrides the offered folder for this sheet only; otherwise it
 /// offers wherever the last torrent went, falling back to the default folder.
-pub fn open_add<V: 'static>(window: &mut Window, cx: &mut Context<V>, source: TorrentSource, save_path: Option<String>) {
+pub fn open_add<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    source: TorrentSource,
+    save_path: Option<String>,
+) {
     crate::debug(format!("open_add: inspecting {source:?}"));
-    let rx = ask(cx, |reply| Command::Inspect { source: source.clone(), reply });
+    let rx = ask(cx, |reply| Command::Inspect {
+        source: source.clone(),
+        reply,
+    });
     cx.spawn_in(window, async move |_, cx| {
-        let result = rx.await.unwrap_or_else(|_| Err("the engine is not running".into()));
+        let result = rx
+            .await
+            .unwrap_or_else(|_| Err("the engine is not running".into()));
         crate::debug(format!("open_add: inspect answered ok={}", result.is_ok()));
         let _ = cx.update(move |window, cx| match result {
             Err(err) => {
-                let sheet = cx.new(|_| NoticeSheet { title: "Add Torrent".into(), message: "Could not read this torrent.".into(), detail: err });
+                let sheet = cx.new(|_| NoticeSheet {
+                    title: "Add Torrent".into(),
+                    message: "Could not read this torrent.".into(),
+                    detail: err,
+                });
                 open(window, cx, 420., sheet, Confirm::Close);
             }
             Ok(info) => {
                 let lib = cx.global::<Library>().clone();
-                let offered = save_path.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| lib.settings.offered_save_path().to_string());
+                let offered = save_path
+                    .clone()
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| lib.settings.offered_save_path().to_string());
                 let path = text_input(window, cx, &offered, "");
                 let new_label = text_input(window, cx, "", "Label name");
                 let checked = vec![true; info.files.len()];
@@ -355,7 +522,15 @@ pub fn open_add<V: 'static>(window: &mut Window, cx: &mut Context<V>, source: To
                     focus: cx.focus_handle(),
                 });
                 let target = sheet.clone();
-                open(window, cx, 560., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.confirm(window, cx)))));
+                open(
+                    window,
+                    cx,
+                    560.,
+                    sheet,
+                    Confirm::With(Rc::new(move |window, cx| {
+                        target.update(cx, |s, cx| s.confirm(window, cx))
+                    })),
+                );
             }
         });
     })
@@ -390,23 +565,41 @@ impl AddSheet {
             }
             wanted = Some(w);
         }
-        let options = AddOptions { save_path: Some(save_path.clone()), label, sequential: Some(self.sequential), paused: !self.start, wanted, priorities };
-        let rx = ask(cx, |reply| Command::Add { source: self.source.clone(), options, reply: Some(reply) });
+        let options = AddOptions {
+            save_path: Some(save_path.clone()),
+            label,
+            sequential: Some(self.sequential),
+            paused: !self.start,
+            wanted,
+            priorities,
+        };
+        let rx = ask(cx, |reply| Command::Add {
+            source: self.source.clone(),
+            options,
+            reply: Some(reply),
+        });
         self.busy = true;
         self.error = None;
         cx.notify();
         let last = self.last_save_path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = rx.await.unwrap_or_else(|_| Err("the engine is not running".into()));
+            let result = rx
+                .await
+                .unwrap_or_else(|_| Err("the engine is not running".into()));
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok(AddOutcome::Duplicate(_)) => this.error = Some("This torrent is already in the list.".into()),
+                    Ok(AddOutcome::Duplicate(_)) => {
+                        this.error = Some("This torrent is already in the list.".into())
+                    }
                     Err(err) => this.error = Some(err),
                     Ok(AddOutcome::Added(_)) => {
                         // Remember where it went, so the next torrent is offered the same folder.
                         if save_path != last {
-                            send(cx, Command::SetSettings(patch("lastSavePath", save_path.clone())));
+                            send(
+                                cx,
+                                Command::SetSettings(patch("lastSavePath", save_path.clone())),
+                            );
                         }
                         window.close_dialog(cx);
                     }
@@ -421,11 +614,22 @@ impl AddSheet {
 impl Render for AddSheet {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).clone();
-        let total: u64 = self.info.files.iter().zip(&self.checked).filter(|(_, c)| **c).map(|(f, _)| f.length).sum();
+        let total: u64 = self
+            .info
+            .files
+            .iter()
+            .zip(&self.checked)
+            .filter(|(_, c)| **c)
+            .map(|(f, _)| f.length)
+            .sum();
         let size_text = if self.info.files.is_empty() || total == self.info.length {
             fmt::bytes(self.info.length as f64, false)
         } else {
-            format!("{} of {}", fmt::bytes(total as f64, false), fmt::bytes(self.info.length as f64, false))
+            format!(
+                "{} of {}",
+                fmt::bytes(total as f64, false),
+                fmt::bytes(self.info.length as f64, false)
+            )
         };
         let label_text = match &self.label {
             None => "(none)".to_string(),
@@ -462,14 +666,24 @@ impl Render for AddSheet {
                 .border_color(p.line)
                 .text_size(TEXT_META)
                 .text_color(p.ink_dim)
-                .child(Checkbox::new("all").checked(all).on_click(cx.listener(|this, on: &bool, _, cx| {
-                    this.checked.iter_mut().for_each(|c| *c = *on);
-                    cx.notify();
-                })))
-                .child(format!("{ticked} of {} · {}", count(self.info.files.len() as u64, "file", "files"), fmt::bytes(total as f64, false)));
+                .child(Checkbox::new("all").checked(all).on_click(cx.listener(
+                    |this, on: &bool, _, cx| {
+                        this.checked.iter_mut().for_each(|c| *c = *on);
+                        cx.notify();
+                    },
+                )))
+                .child(format!(
+                    "{ticked} of {} · {}",
+                    count(self.info.files.len() as u64, "file", "files"),
+                    fmt::bytes(total as f64, false)
+                ));
             let mut list = div().flex().flex_col().p(px(4.));
             for (i, f) in self.info.files.iter().enumerate() {
-                let path = if f.path.is_empty() { f.name.clone() } else { f.path.clone() };
+                let path = if f.path.is_empty() {
+                    f.name.clone()
+                } else {
+                    f.path.clone()
+                };
                 // The folder quiet, the file name plain: the name is what you look for.
                 let (dir, name) = match path.rfind('/') {
                     Some(k) => (path[..=k].to_string(), path[k + 1..].to_string()),
@@ -485,10 +699,14 @@ impl Render for AddSheet {
                         .px(px(6.))
                         .rounded(RADIUS)
                         .hover(move |s| s.bg(hover))
-                        .child(Checkbox::new(("tick-file", i)).checked(self.checked[i]).on_click(cx.listener(move |this, on: &bool, _, cx| {
-                            this.checked[i] = *on;
-                            cx.notify();
-                        })))
+                        .child(
+                            Checkbox::new(("tick-file", i))
+                                .checked(self.checked[i])
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                    this.checked[i] = *on;
+                                    cx.notify();
+                                })),
+                        )
                         .child(
                             div()
                                 .flex()
@@ -497,10 +715,26 @@ impl Render for AddSheet {
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .when(!self.checked[i], |d| d.opacity(0.5))
-                                .when(!dir.is_empty(), |d| d.child(div().flex_none().max_w(relative(0.5)).truncate().text_color(p.ink_faint).child(dir)))
+                                .when(!dir.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .flex_none()
+                                            .max_w(relative(0.5))
+                                            .truncate()
+                                            .text_color(p.ink_faint)
+                                            .child(dir),
+                                    )
+                                })
                                 .child(div().min_w_0().truncate().child(name)),
                         )
-                        .child(div().flex_none().text_size(TEXT_META).text_color(p.ink_dim).font_features(tabular()).child(fmt::bytes(f.length as f64, false))),
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(TEXT_META)
+                                .text_color(p.ink_dim)
+                                .font_features(tabular())
+                                .child(fmt::bytes(f.length as f64, false)),
+                        ),
                 );
             }
             div()
@@ -511,7 +745,13 @@ impl Render for AddSheet {
                 .rounded(RADIUS_LG)
                 .overflow_hidden()
                 .child(bar)
-                .child(div().id("filelist").max_h(px(240.)).overflow_y_scroll().child(list))
+                .child(
+                    div()
+                        .id("filelist")
+                        .max_h(px(240.))
+                        .overflow_y_scroll()
+                        .child(list),
+                )
                 .into_any_element()
         };
 
@@ -535,15 +775,40 @@ impl Render for AddSheet {
             }))
             .child(title(&p, "Add New Torrent"))
             .child(legend(&p, "Save In"))
-            .child(div().flex().gap(px(8.)).mb(px(10.)).child(div().flex_1().child(Input::new(&self.path).h(CONTROL_H))).child(browse_button("browse", "Choose Download Folder", self.path.clone())))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .mb(px(10.))
+                    .child(div().flex_1().child(Input::new(&self.path).h(CONTROL_H)))
+                    .child(browse_button(
+                        "browse",
+                        "Choose Download Folder",
+                        self.path.clone(),
+                    )),
+            )
             .child(frow(
                 &p,
                 "Label:",
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(div().w(px(170.)).child(dropdown(&p, "label", label_text, "label", options, selected, &self.focus)))
-                    .when(self.label.as_deref() == Some(""), |d| d.child(div().w(px(170.)).child(Input::new(&self.new_label).h(CONTROL_H)))),
+                    .child(div().w(px(170.)).child(dropdown(
+                        &p,
+                        "label",
+                        label_text,
+                        "label",
+                        options,
+                        selected,
+                        &self.focus,
+                    )))
+                    .when(self.label.as_deref() == Some(""), |d| {
+                        d.child(
+                            div()
+                                .w(px(170.))
+                                .child(Input::new(&self.new_label).h(CONTROL_H)),
+                        )
+                    }),
             ))
             .child(div().mt(px(8.)).child(legend(&p, "Torrent Contents")))
             .child(
@@ -557,39 +822,94 @@ impl Render for AddSheet {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(self.info.name.clone()))
-                            .child(div().flex_none().text_size(TEXT_META).text_color(p.ink_dim).font_features(tabular()).child(size_text)),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(self.info.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(TEXT_META)
+                                    .text_color(p.ink_dim)
+                                    .font_features(tabular())
+                                    .child(size_text),
+                            ),
                     )
                     .child(
                         meta_line(&p)
                             .child(count(self.info.files.len().max(1) as u64, "file", "files"))
                             .child("·")
-                            .child(count(self.info.announce.len() as u64, "tracker", "trackers"))
+                            .child(count(
+                                self.info.announce.len() as u64,
+                                "tracker",
+                                "trackers",
+                            ))
                             .child("·")
-                            .child(div().min_w_0().truncate().font_family(MONO).font_features(crate::theme::plain_mono()).child(self.info.info_hash.clone())),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(MONO)
+                                    .font_features(crate::theme::plain_mono())
+                                    .child(self.info.info_hash.clone()),
+                            ),
                     ),
             )
             .child(contents)
-            .when(!self.info.comment.is_empty(), |d| d.child(div().mt(px(10.)).child(frow(&p, "Comment", div().child(self.info.comment.clone())))))
+            .when(!self.info.comment.is_empty(), |d| {
+                d.child(div().mt(px(10.)).child(frow(
+                    &p,
+                    "Comment",
+                    div().child(self.info.comment.clone()),
+                )))
+            })
             .child(
                 div()
                     .flex()
                     .gap(px(16.))
                     .mt(px(12.))
-                    .child(Checkbox::new("start").label("Start torrent").checked(self.start).on_click(cx.listener(|this, on: &bool, _, cx| {
-                        this.start = *on;
-                        cx.notify();
-                    })))
-                    .child(Checkbox::new("seq").label("Download sequentially").checked(self.sequential).on_click(cx.listener(|this, on: &bool, _, cx| {
-                        this.sequential = *on;
-                        cx.notify();
-                    }))),
+                    .child(
+                        Checkbox::new("start")
+                            .label("Start torrent")
+                            .checked(self.start)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.start = *on;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Checkbox::new("seq")
+                            .label("Download sequentially")
+                            .checked(self.sequential)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.sequential = *on;
+                                cx.notify();
+                            })),
+                    ),
             )
             .children(error_line(&p, &self.error))
             .child(
                 footer(&p, "Esc to cancel · ↵ to add")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "add-ok".into()).child(button("ok").label("OK").primary().disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "add-ok".into()).child(
+                            button("ok")
+                                .label("OK")
+                                .primary()
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                                ),
+                        ),
+                    ),
             )
     }
 }
@@ -605,13 +925,36 @@ pub struct UrlSheet {
 pub fn open_url<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     let lib = cx.global::<Library>().clone();
     // Offer whatever magnet link is already on the clipboard, like uTorrent does.
-    let clip = cx.read_from_clipboard().and_then(|c| c.text()).map(|t| t.trim().to_string()).unwrap_or_default();
-    let offered = clip.starts_with("magnet:") || ((clip.starts_with("http://") || clip.starts_with("https://")) && clip.to_ascii_lowercase().contains(".torrent"));
-    let url = text_input(window, cx, if offered { &clip } else { "" }, "magnet:?xt=urn:btih:… or https://example.org/file.torrent");
+    let clip = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
+    let offered = clip.starts_with("magnet:")
+        || ((clip.starts_with("http://") || clip.starts_with("https://"))
+            && clip.to_ascii_lowercase().contains(".torrent"));
+    let url = text_input(
+        window,
+        cx,
+        if offered { &clip } else { "" },
+        "magnet:?xt=urn:btih:… or https://example.org/file.torrent",
+    );
     let path = text_input(window, cx, lib.settings.offered_save_path(), "");
-    let sheet = cx.new(|_| UrlSheet { url: url.clone(), path, error: None });
+    let sheet = cx.new(|_| UrlSheet {
+        url: url.clone(),
+        path,
+        error: None,
+    });
     let target = sheet.clone();
-    open(window, cx, 480., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.confirm(window, cx)))));
+    open(
+        window,
+        cx,
+        480.,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.confirm(window, cx))
+        })),
+    );
     url.update(cx, |s, cx| s.focus(window, cx));
 }
 
@@ -635,14 +978,42 @@ impl Render for UrlSheet {
             .flex()
             .flex_col()
             .child(title(&p, "Add Torrent from URL"))
-            .child(div().mb(px(6.)).text_color(p.ink_dim).child("Enter a magnet link, an info hash, or an http(s) link to a .torrent file:"))
+            .child(
+                div().mb(px(6.)).text_color(p.ink_dim).child(
+                    "Enter a magnet link, an info hash, or an http(s) link to a .torrent file:",
+                ),
+            )
             .child(Input::new(&self.url).h(CONTROL_H))
-            .child(div().mt(px(8.)).child(frow(&p, "Save In:", div().flex().gap(px(8.)).child(div().flex_1().child(Input::new(&self.path).h(CONTROL_H))).child(browse_button("browse", "Choose Download Folder", self.path.clone())))))
+            .child(
+                div().mt(px(8.)).child(frow(
+                    &p,
+                    "Save In:",
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(div().flex_1().child(Input::new(&self.path).h(CONTROL_H)))
+                        .child(browse_button(
+                            "browse",
+                            "Choose Download Folder",
+                            self.path.clone(),
+                        )),
+                )),
+            )
             .children(error_line(&p, &self.error))
             .child(
                 footer(&p, "Esc to cancel · ↵ to add")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "url-ok".into()).child(button("ok").label("Continue").primary().on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "url-ok".into()).child(
+                            button("ok").label("Continue").primary().on_click(
+                                cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                            ),
+                        ),
+                    ),
             )
     }
 }
@@ -708,16 +1079,36 @@ struct SourceEditor {
 impl SourceEditor {
     /// Puts a definition's every field into the form.
     fn fill(&mut self, shared: &CustomSource, window: &mut Window, cx: &mut App) {
-        self.name.update(cx, |s, cx| s.set_value(shared.name.clone(), window, cx));
-        self.url.update(cx, |s, cx| s.set_value(shared.url.clone(), window, cx));
-        self.trackers.update(cx, |s, cx| s.set_value(shared.trackers.join(", "), window, cx));
-        self.mirrors.update(cx, |s, cx| s.set_value(shared.mirrors.join(", "), window, cx));
-        self.lookup.update(cx, |s, cx| s.set_value(shared.lookup.clone(), window, cx));
-        let values = [&shared.results, &shared.items, &shared.title, &shared.hash, &shared.magnet, &shared.link, &shared.size, &shared.seeders, &shared.leechers];
+        self.name
+            .update(cx, |s, cx| s.set_value(shared.name.clone(), window, cx));
+        self.url
+            .update(cx, |s, cx| s.set_value(shared.url.clone(), window, cx));
+        self.trackers.update(cx, |s, cx| {
+            s.set_value(shared.trackers.join(", "), window, cx)
+        });
+        self.mirrors.update(cx, |s, cx| {
+            s.set_value(shared.mirrors.join(", "), window, cx)
+        });
+        self.lookup
+            .update(cx, |s, cx| s.set_value(shared.lookup.clone(), window, cx));
+        let values = [
+            &shared.results,
+            &shared.items,
+            &shared.title,
+            &shared.hash,
+            &shared.magnet,
+            &shared.link,
+            &shared.size,
+            &shared.seeders,
+            &shared.leechers,
+        ];
         for ((key, _), value) in MAPPING_FIELDS.iter().zip(values) {
             self.mapping[key].update(cx, |s, cx| s.set_value(value.clone(), window, cx));
         }
-        self.advanced |= values.iter().any(|v| !v.is_empty()) || !shared.trackers.is_empty() || !shared.mirrors.is_empty() || !shared.lookup.is_empty();
+        self.advanced |= values.iter().any(|v| !v.is_empty())
+            || !shared.trackers.is_empty()
+            || !shared.mirrors.is_empty()
+            || !shared.lookup.is_empty();
         self.preview.clear();
         self.error = None;
     }
@@ -758,7 +1149,12 @@ pub struct SearchSheet {
 pub fn open_search<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     let settings = cx.global::<Library>().settings.clone();
     let query = text_input(window, cx, "", "Search for torrents");
-    let indexer_url = text_input(window, cx, &settings.search_indexer_url, "http://127.0.0.1:9117");
+    let indexer_url = text_input(
+        window,
+        cx,
+        &settings.search_indexer_url,
+        "http://127.0.0.1:9117",
+    );
     let indexer_key = cx.new(|cx| {
         let mut s = InputState::new(window, cx).masked(true);
         s.set_value(settings.search_indexer_key.clone(), window, cx);
@@ -773,17 +1169,24 @@ pub fn open_search<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
                 }
             })
         };
-        let mut subs = vec![save_on_blur(cx, &indexer_url), save_on_blur(cx, &indexer_key)];
+        let mut subs = vec![
+            save_on_blur(cx, &indexer_url),
+            save_on_blur(cx, &indexer_key),
+        ];
         // Return in the search box searches. The input takes the key itself, so
         // the dialog's own Enter handling never sees it.
-        subs.push(cx.subscribe_in(&query, window, |this: &mut SearchSheet, _, ev: &InputEvent, window, cx| {
-            match ev {
-                InputEvent::PressEnter { .. } => this.run(window, cx),
-                // The star follows what is typed.
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            }
-        }));
+        subs.push(cx.subscribe_in(
+            &query,
+            window,
+            |this: &mut SearchSheet, _, ev: &InputEvent, window, cx| {
+                match ev {
+                    InputEvent::PressEnter { .. } => this.run(window, cx),
+                    // The star follows what is typed.
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                }
+            },
+        ));
         SearchSheet {
             query: query.clone(),
             indexer_url,
@@ -813,7 +1216,15 @@ pub fn open_search<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     // Wide enough for a result's name, size and seeds side by side; long
     // names wrap rather than widen the sheet.
     let width = (f32::from(window.viewport_size().width) - 80.).clamp(520., 720.);
-    open_sticky(window, cx, width, sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.confirm(window, cx)))));
+    open_sticky(
+        window,
+        cx,
+        width,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.confirm(window, cx))
+        })),
+    );
     query.update(cx, |s, cx| s.focus(window, cx));
 }
 
@@ -828,11 +1239,17 @@ impl SearchSheet {
 
     /// The search as typed now, as a favourite would keep it.
     fn current_favorite(&self, cx: &App) -> settings::SearchFavorite {
-        settings::SearchFavorite { query: read(&self.query, cx).trim().to_string(), category: self.settings.search_category.clone() }
+        settings::SearchFavorite {
+            query: read(&self.query, cx).trim().to_string(),
+            category: self.settings.search_category.clone(),
+        }
     }
 
     fn is_favorite(&self, fav: &settings::SearchFavorite) -> bool {
-        self.settings.search_favorites.iter().any(|f| f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category)
+        self.settings
+            .search_favorites
+            .iter()
+            .any(|f| f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category)
     }
 
     /// Stars the search as typed, or unstars it.
@@ -843,7 +1260,9 @@ impl SearchSheet {
         }
         let mut list = self.settings.search_favorites.clone();
         if self.is_favorite(&fav) {
-            list.retain(|f| !(f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category));
+            list.retain(|f| {
+                !(f.query.eq_ignore_ascii_case(&fav.query) && f.category == fav.category)
+            });
         } else {
             list.push(fav);
         }
@@ -851,12 +1270,22 @@ impl SearchSheet {
     }
 
     fn set_favorites(&mut self, list: Vec<settings::SearchFavorite>, cx: &mut Context<Self>) {
-        self.set("searchFavorites", serde_json::to_value(list).unwrap_or_default(), cx);
+        self.set(
+            "searchFavorites",
+            serde_json::to_value(list).unwrap_or_default(),
+            cx,
+        );
     }
 
     /// Fills in a favourite and searches it.
-    fn use_favorite(&mut self, fav: settings::SearchFavorite, window: &mut Window, cx: &mut Context<Self>) {
-        self.query.update(cx, |s, cx| s.set_value(fav.query.clone(), window, cx));
+    fn use_favorite(
+        &mut self,
+        fav: settings::SearchFavorite,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.query
+            .update(cx, |s, cx| s.set_value(fav.query.clone(), window, cx));
         if fav.category != self.settings.search_category {
             self.set("searchCategory", fav.category, cx);
         }
@@ -884,7 +1313,10 @@ impl SearchSheet {
             .whitespace_nowrap()
             .text_size(TEXT_META);
         for (i, fav) in list.into_iter().enumerate() {
-            let category = SEARCH_CATEGORIES.iter().find(|(id, _)| *id == fav.category && *id != "all").map(|(_, n)| n.to_string());
+            let category = SEARCH_CATEGORIES
+                .iter()
+                .find(|(id, _)| *id == fav.category && *id != "all")
+                .map(|(_, n)| n.to_string());
             let run = fav.clone();
             let gone = fav.clone();
             row = row.child(
@@ -918,7 +1350,10 @@ impl SearchSheet {
                             .text_color(p.ink_faint)
                             .hover(move |s| s.bg(hover))
                             .child("×")
-                            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Remove from favourites").build(window, cx))
+                            .tooltip(|window, cx| {
+                                gpui_component::tooltip::Tooltip::new("Remove from favourites")
+                                    .build(window, cx)
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 let mut list = this.settings.search_favorites.clone();
@@ -926,14 +1361,20 @@ impl SearchSheet {
                                 this.set_favorites(list, cx);
                             })),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| this.use_favorite(run.clone(), window, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.use_favorite(run.clone(), window, cx)
+                    })),
             );
         }
         Some(row)
     }
 
     fn set_custom(&mut self, list: Vec<CustomSource>, cx: &mut Context<Self>) {
-        self.set("searchCustomSources", serde_json::to_value(list).unwrap_or_default(), cx);
+        self.set(
+            "searchCustomSources",
+            serde_json::to_value(list).unwrap_or_default(),
+            cx,
+        );
     }
 
     fn save_indexer_fields(&mut self, cx: &mut Context<Self>) {
@@ -986,9 +1427,16 @@ impl SearchSheet {
         self.anchor = None;
         (self.season, self.episode, self.quality) = (None, None, None);
         cx.notify();
-        let rx = ask(cx, |reply| Command::Search { query, options, reply });
+        let rx = ask(cx, |reply| Command::Search {
+            query,
+            options,
+            reply,
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let outcome = rx.await.unwrap_or_else(|_| SearchOutcome { results: Vec::new(), failures: vec!["the engine is not running".into()] });
+            let outcome = rx.await.unwrap_or_else(|_| SearchOutcome {
+                results: Vec::new(),
+                failures: vec!["the engine is not running".into()],
+            });
             let _ = this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -1023,7 +1471,8 @@ impl SearchSheet {
         (0..self.results.len())
             .filter(|&i| {
                 let title = &self.results[i].title;
-                (!numbered || episode_tag(title).matches(self.season, self.episode)) && self.quality.is_none_or(|q| quality(title) == Some(q))
+                (!numbered || episode_tag(title).matches(self.season, self.episode))
+                    && self.quality.is_none_or(|q| quality(title) == Some(q))
             })
             .collect()
     }
@@ -1052,7 +1501,13 @@ impl SearchSheet {
 
     /// A click ticks or unticks a result; with Shift it ticks every result
     /// from the last one clicked; a double click opens it in the Add sheet.
-    fn click_result(&mut self, i: usize, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn click_result(
+        &mut self,
+        i: usize,
+        ev: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let link = self.results[i].link.clone();
         if ev.click_count() == 2 {
             window.close_dialog(cx);
@@ -1060,8 +1515,15 @@ impl SearchSheet {
             return;
         }
         let visible = self.visible();
-        let from = self.anchor.as_ref().and_then(|a| visible.iter().position(|&v| self.results[v].link == *a));
-        match (ev.modifiers().shift, from, visible.iter().position(|&v| v == i)) {
+        let from = self
+            .anchor
+            .as_ref()
+            .and_then(|a| visible.iter().position(|&v| self.results[v].link == *a));
+        match (
+            ev.modifiers().shift,
+            from,
+            visible.iter().position(|&v| v == i),
+        ) {
             (true, Some(a), Some(b)) => {
                 for &v in &visible[a.min(b)..=a.max(b)] {
                     self.selected.insert(self.results[v].link.clone());
@@ -1080,7 +1542,12 @@ impl SearchSheet {
     /// Adds every ticked result to the default folder, as the preferences say.
     /// One alone goes through the Add sheet, where its files can be chosen.
     fn add_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let links: Vec<String> = self.results.iter().filter(|r| self.selected.contains(&r.link)).map(|r| r.link.clone()).collect();
+        let links: Vec<String> = self
+            .results
+            .iter()
+            .filter(|r| self.selected.contains(&r.link))
+            .map(|r| r.link.clone())
+            .collect();
         if links.is_empty() || self.adding {
             return;
         }
@@ -1095,8 +1562,16 @@ impl SearchSheet {
         let replies: Vec<_> = links
             .iter()
             .map(|link| {
-                let options = AddOptions { save_path: Some(save_path.clone()), paused, ..Default::default() };
-                ask(cx, |reply| Command::Add { source: TorrentSource::parse(link), options, reply: Some(reply) })
+                let options = AddOptions {
+                    save_path: Some(save_path.clone()),
+                    paused,
+                    ..Default::default()
+                };
+                ask(cx, |reply| Command::Add {
+                    source: TorrentSource::parse(link),
+                    options,
+                    reply: Some(reply),
+                })
             })
             .collect();
         self.adding = true;
@@ -1105,7 +1580,10 @@ impl SearchSheet {
         cx.spawn_in(window, async move |this, cx| {
             let mut outcomes = Vec::new();
             for rx in replies {
-                outcomes.push(rx.await.unwrap_or_else(|_| Err("the engine is not running".into())));
+                outcomes.push(
+                    rx.await
+                        .unwrap_or_else(|_| Err("the engine is not running".into())),
+                );
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 this.adding = false;
@@ -1115,7 +1593,11 @@ impl SearchSheet {
                         Ok(AddOutcome::Added(_)) => added += 1,
                         Ok(AddOutcome::Duplicate(_)) => already += 1,
                         Err(err) => {
-                            let title = this.results.iter().find(|r| r.link == *link).map_or(link.clone(), |r| r.title.clone());
+                            let title = this
+                                .results
+                                .iter()
+                                .find(|r| r.link == *link)
+                                .map_or(link.clone(), |r| r.title.clone());
                             failed.push(format!("{title}: {err}"));
                             continue;
                         }
@@ -1128,9 +1610,14 @@ impl SearchSheet {
                 let plural = |n: usize| if n == 1 { "" } else { "s" };
                 let mut summary = format!("Added {added} torrent{}.", plural(added));
                 if already > 0 {
-                    summary.push_str(&format!(" {already} {} already in your list.", if already == 1 { "was" } else { "were" }));
+                    summary.push_str(&format!(
+                        " {already} {} already in your list.",
+                        if already == 1 { "was" } else { "were" }
+                    ));
                 }
-                this.notes = std::iter::once(summary).chain(failed.into_iter().map(|f| format!("Could not add {f}"))).collect();
+                this.notes = std::iter::once(summary)
+                    .chain(failed.into_iter().map(|f| format!("Could not add {f}")))
+                    .collect();
                 cx.notify();
             });
         })
@@ -1140,7 +1627,9 @@ impl SearchSheet {
     // ------------------------------------------------------ source editor
 
     fn open_editor(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let source = index.and_then(|i| self.settings.search_custom_sources.get(i).cloned()).unwrap_or_default();
+        let source = index
+            .and_then(|i| self.settings.search_custom_sources.get(i).cloned())
+            .unwrap_or_default();
         let field = |key: &str| match key {
             "results" => source.results.clone(),
             "items" => source.items.clone(),
@@ -1153,20 +1642,55 @@ impl SearchSheet {
             "leechers" => source.leechers.clone(),
             _ => String::new(),
         };
-        let mapping = MAPPING_FIELDS.iter().map(|(key, _)| (*key, text_input(window, cx, &field(key), "found automatically"))).collect::<BTreeMap<_, _>>();
-        let advanced = mapping.keys().any(|k| !field(k).is_empty()) || !source.trackers.is_empty() || !source.mirrors.is_empty() || !source.lookup.is_empty();
+        let mapping = MAPPING_FIELDS
+            .iter()
+            .map(|(key, _)| {
+                (
+                    *key,
+                    text_input(window, cx, &field(key), "found automatically"),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let advanced = mapping.keys().any(|k| !field(k).is_empty())
+            || !source.trackers.is_empty()
+            || !source.mirrors.is_empty()
+            || !source.lookup.is_empty();
         let typed = read(&self.query, cx).trim().to_string();
-        let answer = cx.new(|cx| TextareaState::new(window, cx).rows(5).placeholder("Paste the assistant's whole answer here, or a definition someone shared"));
+        let answer = cx.new(|cx| {
+            TextareaState::new(window, cx).rows(5).placeholder(
+                "Paste the assistant's whole answer here, or a definition someone shared",
+            )
+        });
         let editor = SourceEditor {
             index,
             name: text_input(window, cx, &source.name, "e.g. My favourite site"),
             url: text_input(window, cx, &source.url, SOURCE_EXAMPLE),
             // A word every catalogue has titles with, unless a search is typed.
-            test_query: text_input(window, cx, if typed.is_empty() { "the" } else { &typed }, ""),
+            test_query: text_input(
+                window,
+                cx,
+                if typed.is_empty() { "the" } else { &typed },
+                "",
+            ),
             mapping,
-            trackers: text_input(window, cx, &source.trackers.join(", "), "udp://tracker.example.org:1337/announce, …"),
-            mirrors: text_input(window, cx, &source.mirrors.join(", "), "https://mirror.example.org/api?q={query}, …"),
-            lookup: text_input(window, cx, &source.lookup, "only for a site that searches by {imdb}"),
+            trackers: text_input(
+                window,
+                cx,
+                &source.trackers.join(", "),
+                "udp://tracker.example.org:1337/announce, …",
+            ),
+            mirrors: text_input(
+                window,
+                cx,
+                &source.mirrors.join(", "),
+                "https://mirror.example.org/api?q={query}, …",
+            ),
+            lookup: text_input(
+                window,
+                cx,
+                &source.lookup,
+                "only for a site that searches by {imdb}",
+            ),
             advanced,
             guide: false,
             testing: false,
@@ -1175,23 +1699,35 @@ impl SearchSheet {
             asked: false,
             filled: None,
             generation: 0,
-            _answer_changed: cx.subscribe_in(&answer, window, |this, state, ev: &InputEvent, window, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.answer_pasted(state.read(cx).value().to_string(), window, cx);
-                }
-            }),
+            _answer_changed: cx.subscribe_in(
+                &answer,
+                window,
+                |this, state, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        this.answer_pasted(state.read(cx).value().to_string(), window, cx);
+                    }
+                },
+            ),
             answer,
             _enter: Vec::new(),
         };
         let mut editor = editor;
         for input in [editor.url.clone(), editor.test_query.clone()] {
-            editor._enter.push(cx.subscribe_in(&input, window, |this: &mut SearchSheet, _, ev: &InputEvent, window, cx| {
-                if matches!(ev, InputEvent::PressEnter { .. }) {
-                    this.test_source(window, cx);
-                }
-            }));
+            editor._enter.push(cx.subscribe_in(
+                &input,
+                window,
+                |this: &mut SearchSheet, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.test_source(window, cx);
+                    }
+                },
+            ));
         }
-        let focus = if index.is_some() { editor.url.clone() } else { editor.name.clone() };
+        let focus = if index.is_some() {
+            editor.url.clone()
+        } else {
+            editor.name.clone()
+        };
         self.editor = Some(editor);
         self.show_settings = true;
         self.flash = None;
@@ -1201,8 +1737,14 @@ impl SearchSheet {
 
     /// The source as the editor's fields describe it. A definition pasted into
     /// the address field fills in every field first.
-    fn editor_source(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<CustomSource, String> {
-        let Some(ed) = &mut self.editor else { return Err(String::new()) };
+    fn editor_source(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<CustomSource, String> {
+        let Some(ed) = &mut self.editor else {
+            return Err(String::new());
+        };
         let pasted = read(&ed.url, cx).trim().to_string();
         // A definition pasted into Address instead of the answer box still works.
         if CustomSource::looks_shared(&pasted) {
@@ -1210,7 +1752,10 @@ impl SearchSheet {
             ed.fill(&shared, window, cx);
         }
         let m = |key: &str| read(&ed.mapping[key], cx).trim().to_string();
-        let enabled = ed.index.and_then(|i| self.settings.search_custom_sources.get(i)).is_none_or(|s| s.enabled);
+        let enabled = ed
+            .index
+            .and_then(|i| self.settings.search_custom_sources.get(i))
+            .is_none_or(|s| s.enabled);
         let source = CustomSource {
             name: read(&ed.name, cx).trim().to_string(),
             url: read(&ed.url, cx).trim().to_string(),
@@ -1224,12 +1769,25 @@ impl SearchSheet {
             size: m("size"),
             seeders: m("seeders"),
             leechers: m("leechers"),
-            trackers: read(&ed.trackers, cx).split([',', '\n', ' ']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect(),
-            mirrors: read(&ed.mirrors, cx).split([',', '\n', ' ']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect(),
+            trackers: read(&ed.trackers, cx)
+                .split([',', '\n', ' '])
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+                .collect(),
+            mirrors: read(&ed.mirrors, cx)
+                .split([',', '\n', ' '])
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+                .collect(),
             lookup: read(&ed.lookup, cx).trim().to_string(),
         };
         source.check()?;
-        if SEARCH_SOURCES.iter().any(|(_, n)| n.eq_ignore_ascii_case(&source.name)) {
+        if SEARCH_SOURCES
+            .iter()
+            .any(|(_, n)| n.eq_ignore_ascii_case(&source.name))
+        {
             return Err("That is the name of a built-in source: choose another.".into());
         }
         Ok(source)
@@ -1246,8 +1804,13 @@ impl SearchSheet {
             match CustomSource::from_shared(text) {
                 Ok(shared) => {
                     ed.fill(&shared, window, cx);
-                    let note = CustomSource::shared_note(text).map(|n| format!(" The assistant notes: {n}")).unwrap_or_default();
-                    Some(Ok(format!("Filled in \u{201c}{}\u{201d} from the answer. Now click Test to check that it finds results.{note}", shared.name)))
+                    let note = CustomSource::shared_note(text)
+                        .map(|n| format!(" The assistant notes: {n}"))
+                        .unwrap_or_default();
+                    Some(Ok(format!(
+                        "Filled in \u{201c}{}\u{201d} from the answer. Now click Test to check that it finds results.{note}",
+                        shared.name
+                    )))
                 }
                 // Still being typed or pasted: say nothing until it could be whole.
                 Err(_) if !text.contains('}') => None,
@@ -1269,15 +1832,25 @@ impl SearchSheet {
             }
         };
         let query = read(&ed.test_query, cx).trim().to_string();
-        let query = if query.is_empty() { "the".to_string() } else { query };
+        let query = if query.is_empty() {
+            "the".to_string()
+        } else {
+            query
+        };
         ed.generation += 1;
         let generation = ed.generation;
         ed.testing = true;
         ed.error = None;
         cx.notify();
-        let rx = ask(cx, |reply| Command::TestSource { source, query, reply });
+        let rx = ask(cx, |reply| Command::TestSource {
+            source,
+            query,
+            reply,
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let result = rx.await.unwrap_or_else(|_| Err("the engine is not running".into()));
+            let result = rx
+                .await
+                .unwrap_or_else(|_| Err("the engine is not running".into()));
             let _ = this.update(cx, |this, cx| {
                 let Some(ed) = &mut this.editor else { return };
                 if ed.generation != generation {
@@ -1306,32 +1879,48 @@ impl SearchSheet {
         };
         let mut list = self.settings.search_custom_sources.clone();
         let name = source.name.clone();
-        let editing = self.editor.as_ref().and_then(|e| e.index).filter(|i| *i < list.len());
+        let editing = self
+            .editor
+            .as_ref()
+            .and_then(|e| e.index)
+            .filter(|i| *i < list.len());
         let namesake = self.namesake(&name);
         match (editing, namesake) {
             // Renamed onto another source: two of one name could not be told apart.
             (Some(i), Some(other)) if other != i => {
                 if let Some(ed) = &mut self.editor {
-                    ed.error = Some(format!("There is already a source called \u{201c}{name}\u{201d}. Choose another name, or remove that one first."));
+                    ed.error = Some(format!(
+                        "There is already a source called \u{201c}{name}\u{201d}. Choose another name, or remove that one first."
+                    ));
                 }
                 return cx.notify();
             }
             (Some(i), _) => list[i] = source,
             // Adding one under a name already taken replaces it: the usual reason
             // is a fresh definition for a source that stopped working.
-            (None, Some(other)) => list[other] = CustomSource { enabled: list[other].enabled, ..source },
+            (None, Some(other)) => {
+                list[other] = CustomSource {
+                    enabled: list[other].enabled,
+                    ..source
+                }
+            }
             (None, None) => list.push(source),
         }
         self.set_custom(list, cx);
         self.editor = None;
-        self.flash = Some(format!("Saved \u{201c}{name}\u{201d}. It is searched along with the others."));
+        self.flash = Some(format!(
+            "Saved \u{201c}{name}\u{201d}. It is searched along with the others."
+        ));
         cx.notify();
     }
 
     /// The user's source of this name, if there is one.
     fn namesake(&self, name: &str) -> Option<usize> {
         let name = name.trim();
-        self.settings.search_custom_sources.iter().position(|s| !name.is_empty() && s.name.eq_ignore_ascii_case(name))
+        self.settings
+            .search_custom_sources
+            .iter()
+            .position(|s| !name.is_empty() && s.name.eq_ignore_ascii_case(name))
     }
 
     fn render_editor(&self, ed: &SourceEditor, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -1340,8 +1929,27 @@ impl SearchSheet {
                 .flex()
                 .gap(px(8.))
                 .mb(px(6.))
-                .child(div().flex_none().w(px(18.)).h(px(18.)).rounded_full().bg(p.accent_soft).text_color(p.accent).text_size(TEXT_CAPTION).flex().items_center().justify_center().child(n.to_string()))
-                .child(div().flex_1().min_w_0().text_color(p.ink_dim).child(text.to_string()))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(18.))
+                        .h(px(18.))
+                        .rounded_full()
+                        .bg(p.accent_soft)
+                        .text_color(p.accent)
+                        .text_size(TEXT_CAPTION)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(n.to_string()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(p.ink_dim)
+                        .child(text.to_string()),
+                )
         };
         let guide = div()
             .mb(px(14.))
@@ -1382,38 +1990,116 @@ impl SearchSheet {
                 Err(err) => div().mt(px(6.)).min_w_0().text_size(TEXT_META).text_color(p.err).child(err),
             }));
         let mut form = div()
-            .child(legend(p, if ed.index.is_some() { "Edit source" } else { "Add a source" }))
+            .child(legend(
+                p,
+                if ed.index.is_some() {
+                    "Edit source"
+                } else {
+                    "Add a source"
+                },
+            ))
             .child(frow(p, "Name:", Input::new(&ed.name).h(CONTROL_H)))
-            .children(self.namesake(&read(&ed.name, cx)).filter(|i| Some(*i) != ed.index).map(|_| {
-                let note = if ed.index.is_some() { "Another source already has this name." } else { "You already have a source with this name: saving replaces it." };
-                hint(p, note).text_color(p.warn)
-            }))
+            .children(
+                self.namesake(&read(&ed.name, cx))
+                    .filter(|i| Some(*i) != ed.index)
+                    .map(|_| {
+                        let note = if ed.index.is_some() {
+                            "Another source already has this name."
+                        } else {
+                            "You already have a source with this name: saving replaces it."
+                        };
+                        hint(p, note).text_color(p.warn)
+                    }),
+            )
             .child(frow(p, "Address:", Input::new(&ed.url).h(CONTROL_H)))
-            .child(frow(p, "Test search:", div().flex().gap(px(8.)).child(div().flex_1().child(Input::new(&ed.test_query).h(CONTROL_H))).child(button("test-source").label(if ed.testing { "Testing…" } else { "Test" }).small().h(CONTROL_SM_H).disabled(ed.testing).on_click(cx.listener(|this, _, window, cx| this.test_source(window, cx))))));
+            .child(frow(
+                p,
+                "Test search:",
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&ed.test_query).h(CONTROL_H)),
+                    )
+                    .child(
+                        button("test-source")
+                            .label(if ed.testing { "Testing…" } else { "Test" })
+                            .small()
+                            .h(CONTROL_SM_H)
+                            .disabled(ed.testing)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.test_source(window, cx)),
+                            ),
+                    ),
+            ));
         if let Some(err) = &ed.error {
             form = form.child(div().mb(px(10.)).text_color(p.err).child(err.clone()));
         }
         if !ed.preview.is_empty() {
-            let mut rows = div().mb(px(10.)).p(px(8.)).rounded(RADIUS).border_1().border_color(p.line).bg(p.bg);
+            let mut rows = div()
+                .mb(px(10.))
+                .p(px(8.))
+                .rounded(RADIUS)
+                .border_1()
+                .border_color(p.line)
+                .bg(p.bg);
             rows = rows.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(10.))
                     .mb(px(6.))
-                    .child(div().flex_1().min_w_0().text_size(TEXT_META).text_color(p.ok).child(format!("It works: {} results. The first few:", ed.preview.len())))
-                    .child(div().debug_selector(|| "save-tested".into()).child(button("save-tested").label("Save this source").small().h(CONTROL_SM_H).primary().on_click(cx.listener(|this, _, window, cx| this.save_source(window, cx))))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(TEXT_META)
+                            .text_color(p.ok)
+                            .child(format!(
+                                "It works: {} results. The first few:",
+                                ed.preview.len()
+                            )),
+                    )
+                    .child(
+                        div().debug_selector(|| "save-tested".into()).child(
+                            button("save-tested")
+                                .label("Save this source")
+                                .small()
+                                .h(CONTROL_SM_H)
+                                .primary()
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save_source(window, cx)),
+                                ),
+                        ),
+                    ),
             );
             for hit in ed.preview.iter().take(5) {
-                let seeds = hit.seeders.map(|n| format!("{n} seeds")).unwrap_or_default();
+                let seeds = hit
+                    .seeders
+                    .map(|n| format!("{n} seeds"))
+                    .unwrap_or_default();
                 rows = rows.child(
                     div()
                         .flex()
                         .gap(px(10.))
                         .text_size(TEXT_META)
                         .mb(px(3.))
-                        .child(div().flex_1().min_w_0().line_clamp(2).child(hit.title.clone()))
-                        .child(div().flex_none().text_color(p.ink_faint).font_features(tabular()).child(format!("{} {seeds}", fmt::bytes(hit.size as f64, true)))),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .line_clamp(2)
+                                .child(hit.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(p.ink_faint)
+                                .font_features(tabular())
+                                .child(format!("{} {seeds}", fmt::bytes(hit.size as f64, true))),
+                        ),
                 );
             }
             form = form.child(rows);
@@ -1424,7 +2110,11 @@ impl SearchSheet {
             .mb(px(10.))
             .text_color(p.accent)
             .cursor_pointer()
-            .child(if ed.guide { "▾ How do I find a site's search API?" } else { "▸ How do I find a site's search API?" })
+            .child(if ed.guide {
+                "▾ How do I find a site's search API?"
+            } else {
+                "▸ How do I find a site's search API?"
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ed) = &mut this.editor {
                     ed.guide = !ed.guide;
@@ -1440,7 +2130,11 @@ impl SearchSheet {
             .mb(px(10.))
             .text_color(p.accent)
             .cursor_pointer()
-            .child(if ed.advanced { "▾ Advanced: which fields to read" } else { "▸ Advanced: which fields to read" })
+            .child(if ed.advanced {
+                "▾ Advanced: which fields to read"
+            } else {
+                "▸ Advanced: which fields to read"
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ed) = &mut this.editor {
                     ed.advanced = !ed.advanced;
@@ -1453,9 +2147,21 @@ impl SearchSheet {
             for (key, label) in MAPPING_FIELDS {
                 form = form.child(frow(p, label, Input::new(&ed.mapping[key]).h(CONTROL_H)));
             }
-            form = form.child(frow(p, "Trackers for hashes:", Input::new(&ed.trackers).h(CONTROL_H)));
-            form = form.child(frow(p, "Backup addresses:", Input::new(&ed.mirrors).h(CONTROL_H)));
-            form = form.child(frow(p, "Lookup address:", Input::new(&ed.lookup).h(CONTROL_H)));
+            form = form.child(frow(
+                p,
+                "Trackers for hashes:",
+                Input::new(&ed.trackers).h(CONTROL_H),
+            ));
+            form = form.child(frow(
+                p,
+                "Backup addresses:",
+                Input::new(&ed.mirrors).h(CONTROL_H),
+            ));
+            form = form.child(frow(
+                p,
+                "Lookup address:",
+                Input::new(&ed.lookup).h(CONTROL_H),
+            ));
         }
         form.child(
             div()
@@ -1463,16 +2169,35 @@ impl SearchSheet {
                 .items_center()
                 .justify_end()
                 .gap(px(8.))
-                .child(button("cancel-source").label("Cancel").small().h(CONTROL_SM_H).on_click(cx.listener(|this, _, _, cx| {
-                    this.editor = None;
-                    cx.notify();
-                })))
-                .child(button("save-source").label("Save").small().h(CONTROL_SM_H).primary().on_click(cx.listener(|this, _, window, cx| this.save_source(window, cx)))),
+                .child(
+                    button("cancel-source")
+                        .label("Cancel")
+                        .small()
+                        .h(CONTROL_SM_H)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.editor = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    button("save-source")
+                        .label("Save")
+                        .small()
+                        .h(CONTROL_SM_H)
+                        .primary()
+                        .on_click(cx.listener(|this, _, window, cx| this.save_source(window, cx))),
+                ),
         )
     }
 
     fn render_settings(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let panel = div().mt(px(12.)).p(px(14.)).border_1().border_color(p.line).rounded(RADIUS).bg(p.chrome);
+        let panel = div()
+            .mt(px(12.))
+            .p(px(14.))
+            .border_1()
+            .border_color(p.line)
+            .rounded(RADIUS)
+            .bg(p.chrome);
         if let Some(ed) = &self.editor {
             return panel.child(self.render_editor(ed, p, cx));
         }
@@ -1482,24 +2207,48 @@ impl SearchSheet {
             let on = s.search_source_enabled(id);
             let about = match id {
                 "archive" => "Free, legal films, music, books and software.",
-                _ => "Only if you run Jackett or Prowlarr: free programs that search every site you add to them. Leave this off otherwise.",
+                _ => {
+                    "Only if you run Jackett or Prowlarr: free programs that search every site you add to them. Leave this off otherwise."
+                }
             };
             built_in = built_in.child(
                 div()
-                    .child(Checkbox::new(SharedString::from(format!("src-{id}"))).label(name).checked(on).on_click(cx.listener(move |this, on: &bool, _, cx| {
-                        let list = this.settings.search_sources_with(id, *on);
-                        this.set("searchDisabledSources", list, cx);
-                    })))
-                    .child(div().ml(px(26.)).text_size(TEXT_META).text_color(p.ink_faint).child(about)),
+                    .child(
+                        Checkbox::new(SharedString::from(format!("src-{id}")))
+                            .label(name)
+                            .checked(on)
+                            .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                let list = this.settings.search_sources_with(id, *on);
+                                this.set("searchDisabledSources", list, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .ml(px(26.))
+                            .text_size(TEXT_META)
+                            .text_color(p.ink_faint)
+                            .child(about),
+                    ),
             );
         }
-        let mut yours = div().mb(px(8.)).rounded(RADIUS).border_1().border_color(p.line).bg(p.bg);
+        let mut yours = div()
+            .mb(px(8.))
+            .rounded(RADIUS)
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg);
         if s.search_custom_sources.is_empty() {
             yours = yours.child(div().px(px(10.)).py(px(10.)).text_color(p.ink_faint).child("None yet. Add any site whose search answers in JSON: paste its address, or let an AI assistant find it for you."));
         }
         let has_any = !s.search_custom_sources.is_empty();
         for (i, src) in s.search_custom_sources.iter().enumerate() {
-            let host = src.url.split("://").nth(1).and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default().to_string();
+            let host = src
+                .url
+                .split("://")
+                .nth(1)
+                .and_then(|r| r.split(['/', '?', '#']).next())
+                .unwrap_or_default()
+                .to_string();
             let shared = src.to_shared();
             yours = yours.child(
                 div()
@@ -1535,9 +2284,19 @@ impl SearchSheet {
             );
         }
         let max = s.search_max_results;
-        let counts = RESULT_COUNTS.iter().map(|n| (n.to_string(), n.to_string())).collect();
-        let kind = if s.search_indexer_kind == "prowlarr" { "prowlarr" } else { "jackett" };
-        let kinds = vec![("jackett".to_string(), "Jackett".to_string()), ("prowlarr".to_string(), "Prowlarr".to_string())];
+        let counts = RESULT_COUNTS
+            .iter()
+            .map(|n| (n.to_string(), n.to_string()))
+            .collect();
+        let kind = if s.search_indexer_kind == "prowlarr" {
+            "prowlarr"
+        } else {
+            "jackett"
+        };
+        let kinds = vec![
+            ("jackett".to_string(), "Jackett".to_string()),
+            ("prowlarr".to_string(), "Prowlarr".to_string()),
+        ];
         let mut panel = panel
             .child(legend(p, "Built in"))
             .child(built_in)
@@ -1556,15 +2315,42 @@ impl SearchSheet {
                     .text_color(p.accent)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .child(if has_any { "+ Add another source" } else { "+ Add a source" })
+                    .child(if has_any {
+                        "+ Add another source"
+                    } else {
+                        "+ Add a source"
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.open_editor(None, window, cx)))
             }))
-            .children(self.flash.clone().map(|f| div().text_size(TEXT_META).text_color(p.ink_dim).child(f)))
+            .children(
+                self.flash
+                    .clone()
+                    .map(|f| div().text_size(TEXT_META).text_color(p.ink_dim).child(f)),
+            )
             .child(div().mt(px(20.)).child(legend(p, "Results")))
-            .child(frow(p, "Results per source:", div().w(px(100.)).child(dropdown(p, "max", max.to_string(), "max", counts, max.to_string(), &self.focus))))
-            .child(div().child(Checkbox::new("hide-dead").label("Hide torrents with no seeders").checked(s.search_hide_dead).on_click(cx.listener(|this, on: &bool, _, cx| {
-                this.set("searchHideDead", *on, cx);
-            }))));
+            .child(frow(
+                p,
+                "Results per source:",
+                div().w(px(100.)).child(dropdown(
+                    p,
+                    "max",
+                    max.to_string(),
+                    "max",
+                    counts,
+                    max.to_string(),
+                    &self.focus,
+                )),
+            ))
+            .child(
+                div().child(
+                    Checkbox::new("hide-dead")
+                        .label("Hide torrents with no seeders")
+                        .checked(s.search_hide_dead)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.set("searchHideDead", *on, cx);
+                        })),
+                ),
+            );
         if s.search_source_enabled("indexer") {
             panel = panel
                 .child(div().mt(px(20.)).child(legend(p, "Your own search server")))
@@ -1586,8 +2372,17 @@ impl SearchSheet {
             .filter(|(id, _)| s.search_source_ready(id))
             .map(|(_, n)| n.to_string())
             .collect();
-        names.extend(s.search_custom_sources.iter().filter(|c| c.enabled).map(|c| c.name.clone()));
-        let what = if names.is_empty() { "No sources are on.".to_string() } else { format!("Searching {}", names.join(" · ")) };
+        names.extend(
+            s.search_custom_sources
+                .iter()
+                .filter(|c| c.enabled)
+                .map(|c| c.name.clone()),
+        );
+        let what = if names.is_empty() {
+            "No sources are on.".to_string()
+        } else {
+            format!("Searching {}", names.join(" · "))
+        };
         let accent = p.accent;
         div()
             .flex()
@@ -1596,7 +2391,13 @@ impl SearchSheet {
             .h(px(20.))
             .mt(px(6.))
             .text_size(TEXT_META)
-            .child(div().min_w_0().truncate().text_color(p.ink_faint).child(what))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.ink_faint)
+                    .child(what),
+            )
             .child(div().flex_none().text_color(p.ink_faint).child("·"))
             .child(
                 div()
@@ -1606,7 +2407,9 @@ impl SearchSheet {
                     .cursor_pointer()
                     .hover(|s| s.underline())
                     .child("Add a source")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_editor(None, window, cx))),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_editor(None, window, cx)),
+                    ),
             )
     }
 
@@ -1614,7 +2417,8 @@ impl SearchSheet {
     /// Internet Archive would be searched.
     fn render_welcome(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
         let s = &self.settings;
-        let only_archive = s.search_custom_sources.iter().all(|c| !c.enabled) && !s.search_source_ready("indexer");
+        let only_archive =
+            s.search_custom_sources.iter().all(|c| !c.enabled) && !s.search_source_ready("indexer");
         if self.searched || self.show_settings || !only_archive {
             return None;
         }
@@ -1641,7 +2445,13 @@ impl SearchSheet {
     }
 }
 
-const SORTS: [(&str, &str); 5] = [("seeds", "Most seeds"), ("size", "Largest"), ("small", "Smallest"), ("name", "Name"), ("source", "Source")];
+const SORTS: [(&str, &str); 5] = [
+    ("seeds", "Most seeds"),
+    ("size", "Largest"),
+    ("small", "Smallest"),
+    ("name", "Name"),
+    ("source", "Source"),
+];
 
 impl SearchSheet {
     /// A choice from one of the filter or sort menus; "" clears a filter.
@@ -1685,23 +2495,35 @@ impl SearchSheet {
         let on = self.selected.contains(&r.link);
         let full = format!("{}\n{}", r.title, r.source);
         let swarm = match (r.seeders, r.leechers) {
-            (Some(s), Some(l)) => format!("{} · {}", count(s, "seed", "seeds"), count(l, "peer", "peers")),
+            (Some(s), Some(l)) => format!(
+                "{} · {}",
+                count(s, "seed", "seeds"),
+                count(l, "peer", "peers")
+            ),
             (Some(s), None) => count(s, "seed", "seeds"),
             _ => "Seeds unknown".to_string(),
         };
         list_row(p, ("hit", i), on)
-            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| this.click_result(i, ev, window, cx)))
-            .child(div().flex_none().child(Checkbox::new(("tick", i)).checked(on).on_click(cx.listener(move |this, on: &bool, _, cx| {
-                let link = this.results[i].link.clone();
-                if *on {
-                    this.selected.insert(link.clone());
-                } else {
-                    this.selected.remove(&link);
-                }
-                this.anchor = Some(link);
-                cx.stop_propagation();
-                cx.notify();
-            }))))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                this.click_result(i, ev, window, cx)
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .child(Checkbox::new(("tick", i)).checked(on).on_click(cx.listener(
+                        move |this, on: &bool, _, cx| {
+                            let link = this.results[i].link.clone();
+                            if *on {
+                                this.selected.insert(link.clone());
+                            } else {
+                                this.selected.remove(&link);
+                            }
+                            this.anchor = Some(link);
+                            cx.stop_propagation();
+                            cx.notify();
+                        },
+                    ))),
+            )
             .child(
                 div()
                     .flex_1()
@@ -1714,24 +2536,48 @@ impl SearchSheet {
                             .id(("title", i))
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
-                            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx))
+                            .tooltip(move |window, cx| {
+                                gpui_component::tooltip::Tooltip::new(full.clone())
+                                    .build(window, cx)
+                            })
                             .child(r.title.clone()),
                     )
                     .child(
                         meta_line(p)
-                            .child(div().flex().flex_none().items_center().gap(px(5.)).child(dot(seed_health(p, r.seeders))).child(swarm))
-                            .when(r.size > 0, |d| d.child(div().flex_none().font_features(tabular()).child(fmt::bytes(r.size as f64, true))))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(dot(seed_health(p, r.seeders)))
+                                    .child(swarm),
+                            )
+                            .when(r.size > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .font_features(tabular())
+                                        .child(fmt::bytes(r.size as f64, true)),
+                                )
+                            })
                             .child(div().min_w_0().truncate().child(r.source.clone()))
                             .children(episode_tag(&r.title).label().map(|t| tag(p, t)))
                             .children(quality(&r.title).map(|q| tag(p, q))),
                     ),
             )
-            .child(button(("add", i)).label("Add…").small().h(CONTROL_SM_H).on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                let link = this.results[i].link.clone();
-                window.close_dialog(cx);
-                open_add(window, cx, TorrentSource::parse(&link), None);
-            })))
+            .child(
+                button(("add", i))
+                    .label("Add…")
+                    .small()
+                    .h(CONTROL_SM_H)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        let link = this.results[i].link.clone();
+                        window.close_dialog(cx);
+                        open_add(window, cx, TorrentSource::parse(&link), None);
+                    })),
+            )
     }
 
     /// The bar that appears once results are ticked: how many, how large,
@@ -1741,13 +2587,22 @@ impl SearchSheet {
         if ticked == 0 {
             return None;
         }
-        let size: u64 = self.results.iter().filter(|r| self.selected.contains(&r.link)).map(|r| r.size).sum();
+        let size: u64 = self
+            .results
+            .iter()
+            .filter(|r| self.selected.contains(&r.link))
+            .map(|r| r.size)
+            .sum();
         let folder = tilde(self.settings.offered_save_path());
         let mut what = format!("{ticked} selected");
         if size > 0 {
             what.push_str(&format!(" · {}", fmt::bytes(size as f64, true)));
         }
-        let label = if ticked == 1 { "Add…".to_string() } else { format!("Add {ticked} Torrents") };
+        let label = if ticked == 1 {
+            "Add…".to_string()
+        } else {
+            format!("Add {ticked} Torrents")
+        };
         // Where the torrents go, and a way to change it: the folder is the one
         // the Add sheet would offer, and a new pick is remembered the same way.
         let hover = p.hover;
@@ -1773,24 +2628,54 @@ impl SearchSheet {
             .child(icon("folder", 13., p.ink_dim))
             .child(div().min_w_0().truncate().child(folder.clone()))
             .child(crate::icons::bold_icon("chevron-down", 11., p.ink_faint))
-            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(format!("Saving to {folder} -- click to choose another folder")).build(window, cx))
+            .tooltip(move |window, cx| {
+                gpui_component::tooltip::Tooltip::new(format!(
+                    "Saving to {folder} -- click to choose another folder"
+                ))
+                .build(window, cx)
+            })
             .on_click(move |_, window, cx| {
                 let this = this.clone();
-                pick(window, cx, Pick::Folder, panel("Save Torrents In", &start), move |paths, _, cx| {
-                    let dir = paths[0].to_string_lossy().into_owned();
-                    this.update(cx, |s, cx| s.set("lastSavePath", dir, cx));
-                });
+                pick(
+                    window,
+                    cx,
+                    Pick::Folder,
+                    panel("Save Torrents In", &start),
+                    move |paths, _, cx| {
+                        let dir = paths[0].to_string_lossy().into_owned();
+                        this.update(cx, |s, cx| s.set("lastSavePath", dir, cx));
+                    },
+                );
             });
         Some(
             selection_bar(p, what)
                 .mt(px(10.))
                 .child(div().flex_none().text_color(p.ink_dim).child("Save to"))
                 .child(save_to)
-                .child(button("clear-selection").label("Clear").small().h(CONTROL_SM_H).ghost().on_click(cx.listener(|this, _, _, cx| {
-                    this.selected.clear();
-                    cx.notify();
-                })))
-                .child(div().debug_selector(|| "add-selected".into()).child(button("add-selected").label(label).small().h(CONTROL_SM_H).primary().loading(self.adding).on_click(cx.listener(|this, _, window, cx| this.add_selected(window, cx))))),
+                .child(
+                    button("clear-selection")
+                        .label("Clear")
+                        .small()
+                        .h(CONTROL_SM_H)
+                        .ghost()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.selected.clear();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div().debug_selector(|| "add-selected".into()).child(
+                        button("add-selected")
+                            .label(label)
+                            .small()
+                            .h(CONTROL_SM_H)
+                            .primary()
+                            .loading(self.adding)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_selected(window, cx)),
+                            ),
+                    ),
+                ),
         )
     }
 }
@@ -1802,9 +2687,23 @@ impl Render for SearchSheet {
         // footer are drawn, shared between the settings panel and the results.
         // The sheet sits ~120px down the window; its title, search row, filter
         // row and footer take ~290px more, and the selection bar ~50px.
-        let chrome = 290. + if self.selected.is_empty() { 0. } else { 50. } + if self.settings.search_favorites.is_empty() { 0. } else { 36. };
-        let room = (f32::from(window.viewport_size().height) - 120. - chrome - 22. * self.notes.len() as f32).max(160.);
-        let (panel_h, results_h) = if self.show_settings && !self.results.is_empty() { (room * 0.6, room * 0.4) } else { (room, room) };
+        let chrome = 290.
+            + if self.selected.is_empty() { 0. } else { 50. }
+            + if self.settings.search_favorites.is_empty() {
+                0.
+            } else {
+                36.
+            };
+        let room = (f32::from(window.viewport_size().height)
+            - 120.
+            - chrome
+            - 22. * self.notes.len() as f32)
+            .max(160.);
+        let (panel_h, results_h) = if self.show_settings && !self.results.is_empty() {
+            (room * 0.6, room * 0.4)
+        } else {
+            (room, room)
+        };
         let visible = self.visible();
         let status = if self.busy {
             Some("Searching…".to_string())
@@ -1819,21 +2718,51 @@ impl Render for SearchSheet {
             list = list.child(self.render_result(&p, i, cx));
         }
         if visible.is_empty() && !self.results.is_empty() {
-            list = list.child(div().p(px(14.)).text_color(p.ink_faint).child("No results match the filters."));
+            list = list.child(
+                div()
+                    .p(px(14.))
+                    .text_color(p.ink_faint)
+                    .child("No results match the filters."),
+            );
         }
 
         // The filter row: tick all, the season, episode and quality pills, and
         // how many are shown, in what order.
         let filters = (!self.results.is_empty()).then(|| {
-            let all_ticked = !visible.is_empty() && visible.iter().all(|&i| self.selected.contains(&self.results[i].link));
-            let shown_links: Vec<String> = visible.iter().map(|&i| self.results[i].link.clone()).collect();
-            let numbers = |ns: Vec<u32>, word: &str| ns.into_iter().map(|n| (n.to_string(), format!("{word} {n}"))).collect::<Vec<_>>();
+            let all_ticked = !visible.is_empty()
+                && visible
+                    .iter()
+                    .all(|&i| self.selected.contains(&self.results[i].link));
+            let shown_links: Vec<String> = visible
+                .iter()
+                .map(|&i| self.results[i].link.clone())
+                .collect();
+            let numbers = |ns: Vec<u32>, word: &str| {
+                ns.into_iter()
+                    .map(|n| (n.to_string(), format!("{word} {n}")))
+                    .collect::<Vec<_>>()
+            };
             let seasons = numbers(self.numbers_found(false), "Season");
             let episodes = numbers(self.numbers_found(true), "Episode");
-            let qualities = QUALITIES.iter().filter(|q| self.results.iter().any(|r| quality(&r.title) == Some(**q))).map(|q| (q.to_string(), q.to_string())).collect();
-            let count = if visible.len() == self.results.len() { format!("{} results", self.results.len()) } else { format!("{} of {}", visible.len(), self.results.len()) };
-            let sort_label = SORTS.iter().find(|(k, _)| *k == self.sort_key()).map_or("", |(_, l)| l).to_lowercase();
-            let sorts = SORTS.iter().map(|(k, l)| (k.to_string(), l.to_string())).collect();
+            let qualities = QUALITIES
+                .iter()
+                .filter(|q| self.results.iter().any(|r| quality(&r.title) == Some(**q)))
+                .map(|q| (q.to_string(), q.to_string()))
+                .collect();
+            let count = if visible.len() == self.results.len() {
+                format!("{} results", self.results.len())
+            } else {
+                format!("{} of {}", visible.len(), self.results.len())
+            };
+            let sort_label = SORTS
+                .iter()
+                .find(|(k, _)| *k == self.sort_key())
+                .map_or("", |(_, l)| l)
+                .to_lowercase();
+            let sorts = SORTS
+                .iter()
+                .map(|(k, l)| (k.to_string(), l.to_string()))
+                .collect();
             let ink = p.ink;
             div()
                 .flex()
@@ -1843,23 +2772,69 @@ impl Render for SearchSheet {
                 .mb(px(6.))
                 .px(px(8.))
                 .text_size(TEXT_META)
-                .child(div().flex_none().mr(px(4.)).debug_selector(|| "search-tick-all".into()).child(Checkbox::new("tick-all").checked(all_ticked).on_click(cx.listener(move |this, on: &bool, _, cx| {
-                    for link in &shown_links {
-                        if *on {
-                            this.selected.insert(link.clone());
-                        } else {
-                            this.selected.remove(link);
-                        }
-                    }
-                    cx.notify();
-                }))))
-                .child(filter_pill(&p, "season", "Season", self.season.map(|s| format!("Season {s}")), seasons, &self.focus, cx, |this: &mut SearchSheet, _| this.set_filter("season", "")))
-                .child(filter_pill(&p, "episode", "Episode", self.episode.map(|e| format!("Episode {e}")), episodes, &self.focus, cx, |this: &mut SearchSheet, _| this.set_filter("episode", "")))
-                .child(filter_pill(&p, "quality", "Quality", self.quality.map(String::from), qualities, &self.focus, cx, |this: &mut SearchSheet, _| this.set_filter("quality", "")))
+                .child(
+                    div()
+                        .flex_none()
+                        .mr(px(4.))
+                        .debug_selector(|| "search-tick-all".into())
+                        .child(Checkbox::new("tick-all").checked(all_ticked).on_click(
+                            cx.listener(move |this, on: &bool, _, cx| {
+                                for link in &shown_links {
+                                    if *on {
+                                        this.selected.insert(link.clone());
+                                    } else {
+                                        this.selected.remove(link);
+                                    }
+                                }
+                                cx.notify();
+                            }),
+                        )),
+                )
+                .child(filter_pill(
+                    &p,
+                    "season",
+                    "Season",
+                    self.season.map(|s| format!("Season {s}")),
+                    seasons,
+                    &self.focus,
+                    cx,
+                    |this: &mut SearchSheet, _| this.set_filter("season", ""),
+                ))
+                .child(filter_pill(
+                    &p,
+                    "episode",
+                    "Episode",
+                    self.episode.map(|e| format!("Episode {e}")),
+                    episodes,
+                    &self.focus,
+                    cx,
+                    |this: &mut SearchSheet, _| this.set_filter("episode", ""),
+                ))
+                .child(filter_pill(
+                    &p,
+                    "quality",
+                    "Quality",
+                    self.quality.map(String::from),
+                    qualities,
+                    &self.focus,
+                    cx,
+                    |this: &mut SearchSheet, _| this.set_filter("quality", ""),
+                ))
                 .child(div().flex_1())
-                .child(div().flex_none().text_color(p.ink_dim).child(format!("{count} ·")))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(p.ink_dim)
+                        .child(format!("{count} ·")),
+                )
                 .child(with_menu(
-                    div().id("sort").flex_none().ml(px(-4.)).text_color(p.ink_dim).hover(move |s| s.text_color(ink)).child(format!("sorted by {sort_label} ▾")),
+                    div()
+                        .id("sort")
+                        .flex_none()
+                        .ml(px(-4.))
+                        .text_color(p.ink_dim)
+                        .hover(move |s| s.text_color(ink))
+                        .child(format!("sorted by {sort_label} ▾")),
                     "sort",
                     sorts,
                     self.sort_key().to_string(),
@@ -1868,10 +2843,21 @@ impl Render for SearchSheet {
         });
 
         let category = self.settings.search_category.clone();
-        let category_label = SEARCH_CATEGORIES.iter().find(|(id, _)| *id == category).map_or("All", |(_, n)| n).to_string();
-        let categories = SEARCH_CATEGORIES.iter().map(|(id, n)| (id.to_string(), n.to_string())).collect();
+        let category_label = SEARCH_CATEGORIES
+            .iter()
+            .find(|(id, _)| *id == category)
+            .map_or("All", |(_, n)| n)
+            .to_string();
+        let categories = SEARCH_CATEGORIES
+            .iter()
+            .map(|(id, n)| (id.to_string(), n.to_string()))
+            .collect();
         let settings_on = self.show_settings;
-        let (gear_bg, gear_fg) = if settings_on { (p.accent_soft, p.accent) } else { (gpui::transparent_black(), p.ink_dim) };
+        let (gear_bg, gear_fg) = if settings_on {
+            (p.accent_soft, p.accent)
+        } else {
+            (gpui::transparent_black(), p.ink_dim)
+        };
         let hover_bg = p.hover;
         let welcome = self.render_welcome(&p, cx);
         let favorites = self.render_favorites(&p, cx);
@@ -1883,31 +2869,45 @@ impl Render for SearchSheet {
             .track_focus(&self.focus)
             .flex()
             .flex_col()
-            .on_action(cx.listener(|this, a: &PickOption, _, cx| match a.field.as_str() {
-                "category" => this.set("searchCategory", a.value.clone(), cx),
-                "kind" => this.set("searchIndexerKind", a.value.clone(), cx),
-                "max" => {
-                    if let Ok(n) = a.value.parse::<u64>() {
-                        this.set("searchMaxResults", n, cx);
+            .on_action(
+                cx.listener(|this, a: &PickOption, _, cx| match a.field.as_str() {
+                    "category" => this.set("searchCategory", a.value.clone(), cx),
+                    "kind" => this.set("searchIndexerKind", a.value.clone(), cx),
+                    "max" => {
+                        if let Ok(n) = a.value.parse::<u64>() {
+                            this.set("searchMaxResults", n, cx);
+                        }
                     }
-                }
-                field => {
-                    this.set_filter(field, &a.value);
-                    cx.notify();
-                }
-            }))
+                    field => {
+                        this.set_filter(field, &a.value);
+                        cx.notify();
+                    }
+                }),
+            )
             .child(title(&p, "Search Online"))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().flex_1().child(Input::new(&self.query).h(CONTROL_H).prefix(icon("search", 14., p.ink_faint))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.query).h(CONTROL_H).prefix(icon(
+                                "search",
+                                14.,
+                                p.ink_faint,
+                            ))),
+                    )
                     .child({
                         let fav = self.current_favorite(cx);
                         let on = self.is_favorite(&fav);
                         let empty = fav.query.is_empty();
-                        let hint = if on { "Remove from favourites" } else { "Save as a favourite" };
+                        let hint = if on {
+                            "Remove from favourites"
+                        } else {
+                            "Save as a favourite"
+                        };
                         div()
                             .id("favorite-star")
                             .flex()
@@ -1918,14 +2918,32 @@ impl Render for SearchSheet {
                             .rounded(RADIUS)
                             .border_1()
                             .border_color(if on { p.warn } else { p.line_hard })
-                            .bg(if on { p.warn_soft } else { gpui::transparent_black() })
+                            .bg(if on {
+                                p.warn_soft
+                            } else {
+                                gpui::transparent_black()
+                            })
                             .when(empty, |d| d.opacity(0.45))
                             .when(!empty, move |d| d.hover(move |s| s.bg(hover_bg)))
-                            .child(crate::icons::bold_icon("star", 15., if on { p.warn } else { p.ink_dim }))
-                            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint).build(window, cx))
+                            .child(crate::icons::bold_icon(
+                                "star",
+                                15.,
+                                if on { p.warn } else { p.ink_dim },
+                            ))
+                            .tooltip(move |window, cx| {
+                                gpui_component::tooltip::Tooltip::new(hint).build(window, cx)
+                            })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_favorite(cx)))
                     })
-                    .child(div().w(px(120.)).child(dropdown(&p, "category", category_label, "category", categories, category, &self.focus)))
+                    .child(div().w(px(120.)).child(dropdown(
+                        &p,
+                        "category",
+                        category_label,
+                        "category",
+                        categories,
+                        category,
+                        &self.focus,
+                    )))
                     .child(
                         div()
                             .id("search-settings")
@@ -1953,16 +2971,42 @@ impl Render for SearchSheet {
                                 cx.notify();
                             })),
                     )
-                    .child(div().debug_selector(|| "search-go".into()).child(button("go").label("Search").primary().disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.run(window, cx))))),
+                    .child(
+                        div().debug_selector(|| "search-go".into()).child(
+                            button("go")
+                                .label("Search")
+                                .primary()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, window, cx| this.run(window, cx))),
+                        ),
+                    ),
             )
             .children(favorites)
             .child(self.render_searching(&p, cx))
-            .child(div().id("search-settings-panel").max_h(px(panel_h)).overflow_y_scroll().children(settings))
+            .child(
+                div()
+                    .id("search-settings-panel")
+                    .max_h(px(panel_h))
+                    .overflow_y_scroll()
+                    .children(settings),
+            )
             .children(welcome)
             .children(status.map(|s| div().mt(px(10.)).text_color(p.ink_dim).child(s)))
-            .children(self.notes.iter().map(|n| div().mt(px(6.)).text_color(p.warn).child(n.clone())))
+            .children(
+                self.notes
+                    .iter()
+                    .map(|n| div().mt(px(6.)).text_color(p.warn).child(n.clone())),
+            )
             .children(filters)
-            .children((!self.results.is_empty()).then(|| div().id("search-results").border_t_1().border_color(p.line).max_h(px(results_h)).overflow_y_scroll().child(list)))
+            .children((!self.results.is_empty()).then(|| {
+                div()
+                    .id("search-results")
+                    .border_t_1()
+                    .border_color(p.line)
+                    .max_h(px(results_h))
+                    .overflow_y_scroll()
+                    .child(list)
+            }))
             .children(selection)
             .child(
                 div()
@@ -1973,8 +3017,19 @@ impl Render for SearchSheet {
                     .pt(px(12.))
                     .border_t_1()
                     .border_color(p.line)
-                    .child(div().flex_1().min_w_0().text_size(TEXT_CAPTION).text_color(p.ink_faint).child(RESPONSIBILITY))
-                    .child(button("close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(TEXT_CAPTION)
+                            .text_color(p.ink_faint)
+                            .child(RESPONSIBILITY),
+                    )
+                    .child(
+                        button("close")
+                            .label("Close")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
             )
     }
 }
@@ -2021,9 +3076,29 @@ pub fn open_create<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     });
     let web_seeds = cx.new(|cx| TextareaState::new(window, cx).rows(2));
     let comment = text_input(window, cx, "", "");
-    let sheet = cx.new(|cx| CreateSheet { src, trackers, web_seeds, comment, piece: 0, private: false, seed: true, error: None, status: None, busy: false, focus: cx.focus_handle() });
+    let sheet = cx.new(|cx| CreateSheet {
+        src,
+        trackers,
+        web_seeds,
+        comment,
+        piece: 0,
+        private: false,
+        seed: true,
+        error: None,
+        status: None,
+        busy: false,
+        focus: cx.focus_handle(),
+    });
     let target = sheet.clone();
-    open(window, cx, 560., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.confirm(window, cx)))));
+    open(
+        window,
+        cx,
+        560.,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.confirm(window, cx))
+        })),
+    );
 }
 
 /// Tracker lines as tiers: one URL per line, a blank line starts the next tier --
@@ -2051,29 +3126,54 @@ impl CreateSheet {
             return cx.notify();
         }
         let input_path = PathBuf::from(&input);
-        let name = input_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "torrent".into());
-        let dialog = rfd::AsyncFileDialog::new().set_file_name(format!("{name}.torrent")).add_filter("Torrent Files", &["torrent"]);
+        let name = input_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "torrent".into());
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_file_name(format!("{name}.torrent"))
+            .add_filter("Torrent Files", &["torrent"]);
         let sheet = cx.entity();
         pick(window, cx, Pick::Save, dialog, move |paths, window, cx| {
             let dest = paths[0].clone();
-            sheet.update(cx, |this, cx| this.create(input_path, name, dest, window, cx));
+            sheet.update(cx, |this, cx| {
+                this.create(input_path, name, dest, window, cx)
+            });
         });
     }
 
-    fn create(&mut self, input_path: PathBuf, name: String, dest: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn create(
+        &mut self,
+        input_path: PathBuf,
+        name: String,
+        dest: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let options = CreateTorrentOptions {
             input_path,
             output_path: dest,
             name,
             comment: read(&self.comment, cx).trim().to_string(),
             trackers: tracker_tiers(&self.trackers.read(cx).value()),
-            web_seeds: self.web_seeds.read(cx).value().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
+            web_seeds: self
+                .web_seeds
+                .read(cx)
+                .value()
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect(),
             piece_length: self.piece,
             private: self.private,
             start_seeding: self.seed,
         };
         let (progress_tx, mut progress_rx) = futures_channel::mpsc::unbounded::<f32>();
-        let rx = ask(cx, |reply| Command::CreateTorrent { options, progress: Some(progress_tx), reply });
+        let rx = ask(cx, |reply| Command::CreateTorrent {
+            options,
+            progress: Some(progress_tx),
+            reply,
+        });
         self.busy = true;
         self.error = None;
         self.status = Some("Hashing… this can take a moment for large folders.".into());
@@ -2087,7 +3187,10 @@ impl CreateSheet {
                 })
                 .await
             }
-            fn futures_core_poll(rx: std::pin::Pin<&mut UnboundedReceiver<f32>>, c: &mut std::task::Context) -> std::task::Poll<Option<f32>> {
+            fn futures_core_poll(
+                rx: std::pin::Pin<&mut UnboundedReceiver<f32>>,
+                c: &mut std::task::Context,
+            ) -> std::task::Poll<Option<f32>> {
                 use futures_core::Stream;
                 rx.poll_next(c)
             }
@@ -2097,7 +3200,9 @@ impl CreateSheet {
                     cx.notify();
                 });
             }
-            let result = rx.await.unwrap_or_else(|_| Err("the engine is not running".into()));
+            let result = rx
+                .await
+                .unwrap_or_else(|_| Err("the engine is not running".into()));
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
@@ -2119,8 +3224,15 @@ impl Render for CreateSheet {
         let p = Theme::get(cx).clone();
         let src = self.src.clone();
         let src2 = self.src.clone();
-        let piece_label = PIECE_SIZES.iter().find(|(_, v)| *v == self.piece).map(|(l, _)| l.to_string()).unwrap_or_default();
-        let options = PIECE_SIZES.iter().map(|(l, v)| (v.to_string(), l.to_string())).collect();
+        let piece_label = PIECE_SIZES
+            .iter()
+            .find(|(_, v)| *v == self.piece)
+            .map(|(l, _)| l.to_string())
+            .unwrap_or_default();
+        let options = PIECE_SIZES
+            .iter()
+            .map(|(l, v)| (v.to_string(), l.to_string()))
+            .collect();
         div()
             .id("create-sheet")
             .track_focus(&self.focus)
@@ -2140,44 +3252,124 @@ impl Render for CreateSheet {
                     .gap(px(8.))
                     .mb(px(16.))
                     .child(div().flex_1().child(Input::new(&self.src).h(CONTROL_H)))
-                    .child(button("pick-file").label("Add File…").small().h(CONTROL_SM_H).on_click(move |_, window, cx: &mut App| {
-                        let start = read(&src, cx);
-                        let src = src.clone();
-                        pick(window, cx, Pick::File, panel("Choose a File to Share", &start), move |paths, window, cx| {
-                            let path = paths[0].to_string_lossy().into_owned();
-                            src.update(cx, |s, cx| s.set_value(path, window, cx));
-                        });
-                    }))
-                    .child(button("pick-dir").label("Add Folder…").small().h(CONTROL_SM_H).on_click(move |_, window, cx: &mut App| {
-                        browse_into(window, cx, "Choose a Folder to Share", src2.clone())
-                    })),
+                    .child(
+                        button("pick-file")
+                            .label("Add File…")
+                            .small()
+                            .h(CONTROL_SM_H)
+                            .on_click(move |_, window, cx: &mut App| {
+                                let start = read(&src, cx);
+                                let src = src.clone();
+                                pick(
+                                    window,
+                                    cx,
+                                    Pick::File,
+                                    panel("Choose a File to Share", &start),
+                                    move |paths, window, cx| {
+                                        let path = paths[0].to_string_lossy().into_owned();
+                                        src.update(cx, |s, cx| s.set_value(path, window, cx));
+                                    },
+                                );
+                            }),
+                    )
+                    .child(
+                        button("pick-dir")
+                            .label("Add Folder…")
+                            .small()
+                            .h(CONTROL_SM_H)
+                            .on_click(move |_, window, cx: &mut App| {
+                                browse_into(window, cx, "Choose a Folder to Share", src2.clone())
+                            }),
+                    ),
             )
             .child(legend(&p, "Torrent Properties"))
-            .child(div().mb(px(4.)).text_color(p.ink_dim).child("Trackers (one per line, blank line separates tiers):"))
-            .child(div().mb(px(8.)).font_family(MONO).font_features(crate::theme::plain_mono()).child(Textarea::new(&self.trackers).h(px(96.))))
-            .child(div().mb(px(4.)).text_color(p.ink_dim).child("Web seeds (optional, one URL per line):"))
-            .child(div().mb(px(8.)).font_family(MONO).font_features(crate::theme::plain_mono()).child(Textarea::new(&self.web_seeds).h(px(52.))))
+            .child(
+                div()
+                    .mb(px(4.))
+                    .text_color(p.ink_dim)
+                    .child("Trackers (one per line, blank line separates tiers):"),
+            )
+            .child(
+                div()
+                    .mb(px(8.))
+                    .font_family(MONO)
+                    .font_features(crate::theme::plain_mono())
+                    .child(Textarea::new(&self.trackers).h(px(96.))),
+            )
+            .child(
+                div()
+                    .mb(px(4.))
+                    .text_color(p.ink_dim)
+                    .child("Web seeds (optional, one URL per line):"),
+            )
+            .child(
+                div()
+                    .mb(px(8.))
+                    .font_family(MONO)
+                    .font_features(crate::theme::plain_mono())
+                    .child(Textarea::new(&self.web_seeds).h(px(52.))),
+            )
             .child(frow(&p, "Comment:", Input::new(&self.comment).h(CONTROL_H)))
-            .child(frow(&p, "Piece size:", div().w(px(140.)).child(dropdown(&p, "piece", piece_label, "piece", options, self.piece.to_string(), &self.focus))))
+            .child(frow(
+                &p,
+                "Piece size:",
+                div().w(px(140.)).child(dropdown(
+                    &p,
+                    "piece",
+                    piece_label,
+                    "piece",
+                    options,
+                    self.piece.to_string(),
+                    &self.focus,
+                )),
+            ))
             .child(
                 div()
                     .flex()
                     .gap(px(16.))
-                    .child(Checkbox::new("private").label("Private torrent (disable DHT and PEX)").checked(self.private).on_click(cx.listener(|this, on: &bool, _, cx| {
-                        this.private = *on;
-                        cx.notify();
-                    })))
-                    .child(Checkbox::new("seed").label("Start seeding").checked(self.seed).on_click(cx.listener(|this, on: &bool, _, cx| {
-                        this.seed = *on;
-                        cx.notify();
-                    }))),
+                    .child(
+                        Checkbox::new("private")
+                            .label("Private torrent (disable DHT and PEX)")
+                            .checked(self.private)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.private = *on;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Checkbox::new("seed")
+                            .label("Start seeding")
+                            .checked(self.seed)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.seed = *on;
+                                cx.notify();
+                            })),
+                    ),
             )
             .children(error_line(&p, &self.error))
-            .children(self.status.clone().map(|s| div().mt(px(6.)).text_color(p.ink_dim).child(s)))
+            .children(
+                self.status
+                    .clone()
+                    .map(|s| div().mt(px(6.)).text_color(p.ink_dim).child(s)),
+            )
             .child(
                 footer(&p, "Esc to cancel · ↵ to create")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "create-ok".into()).child(button("ok").label("Create and Save As…").primary().disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "create-ok".into()).child(
+                            button("ok")
+                                .label("Create and Save As…")
+                                .primary()
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                                ),
+                        ),
+                    ),
             )
     }
 }
@@ -2204,7 +3396,12 @@ const PAGES: [(Page, &str, &str); 6] = [
 ];
 
 /// Text and number fields, by their camelCase settings key.
-const TEXT_KEYS: [&str; 4] = ["downloadPath", "proxyHost", "proxyUsername", "proxyPassword"];
+const TEXT_KEYS: [&str; 4] = [
+    "downloadPath",
+    "proxyHost",
+    "proxyUsername",
+    "proxyPassword",
+];
 const NUMBER_KEYS: [(&str, u64); 12] = [
     ("listenPort", 0),
     ("proxyPort", 1),
@@ -2237,7 +3434,11 @@ pub fn open_preferences<V: 'static>(settings: Settings, window: &mut Window, cx:
     };
     let mut inputs = BTreeMap::new();
     for key in TEXT_KEYS {
-        let value = draft.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let value = draft
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
         let input = cx.new(|cx| {
             let mut s = InputState::new(window, cx);
             if key == "proxyPassword" {
@@ -2258,7 +3459,15 @@ pub fn open_preferences<V: 'static>(settings: Settings, window: &mut Window, cx:
         let value = draft.get(key).map(|v| v.to_string()).unwrap_or_default();
         inputs.insert(key, text_input(window, cx, &value, ""));
     }
-    let sheet = cx.new(|cx| PrefsSheet { page: Page::General, original: settings, draft, inputs, interfaces: Vec::new(), applied: false, focus: cx.focus_handle() });
+    let sheet = cx.new(|cx| PrefsSheet {
+        page: Page::General,
+        original: settings,
+        draft,
+        inputs,
+        interfaces: Vec::new(),
+        applied: false,
+        focus: cx.focus_handle(),
+    });
     let rx = ask(cx, Command::Interfaces);
     let weak = sheet.downgrade();
     cx.spawn(async move |_, cx| {
@@ -2280,27 +3489,36 @@ pub fn open_preferences<V: 'static>(settings: Settings, window: &mut Window, cx:
             .child(sheet.clone())
             .on_ok(move |_, window, cx| {
                 let apply = apply.clone();
-                window.defer(cx, move |window, cx| apply.update(cx, |s, cx| s.apply(window, cx)));
+                window.defer(cx, move |window, cx| {
+                    apply.update(cx, |s, cx| s.apply(window, cx))
+                });
                 false
             })
             .on_close(move |_, _, cx| {
-            // The theme was previewed live; Cancel puts back the saved one --
-            // as it is now, since Cmd+L may have changed it under the sheet.
-            if revert.upgrade().is_some_and(|s| !s.read(cx).applied) {
-                let saved = cx.global::<Library>().settings.clone();
-                crate::apply_theme(&saved, cx);
-            }
-        })
+                // The theme was previewed live; Cancel puts back the saved one --
+                // as it is now, since Cmd+L may have changed it under the sheet.
+                if revert.upgrade().is_some_and(|s| !s.read(cx).applied) {
+                    let saved = cx.global::<Library>().settings.clone();
+                    crate::apply_theme(&saved, cx);
+                }
+            })
     });
 }
 
 impl PrefsSheet {
     fn flag(&self, key: &str) -> bool {
-        self.draft.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
+        self.draft
+            .get(key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
     }
 
     fn string(&self, key: &str) -> String {
-        self.draft.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string()
+        self.draft
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
     }
 
     fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2309,7 +3527,13 @@ impl PrefsSheet {
             patch.insert(key.into(), read(&self.inputs[key], cx).into());
         }
         for (key, min) in NUMBER_KEYS {
-            let n = read(&self.inputs[key], cx).trim().parse::<f64>().ok().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64).unwrap_or(0);
+            let n = read(&self.inputs[key], cx)
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|f| f.is_finite() && *f >= 0.0)
+                .map(|f| f as u64)
+                .unwrap_or(0);
             patch.insert(key.into(), n.max(min).into());
         }
         patch.remove("proxyPasswordEnc");
@@ -2332,24 +3556,65 @@ impl PrefsSheet {
         window.close_dialog(cx);
     }
 
-    fn check(&self, cx: &mut Context<Self>, key: &'static str, label: &str, disabled: bool) -> impl IntoElement {
+    fn check(
+        &self,
+        cx: &mut Context<Self>,
+        key: &'static str,
+        label: &str,
+        disabled: bool,
+    ) -> impl IntoElement {
         div().mb(px(10.)).when(disabled, |d| d.opacity(0.45)).child(
-            Checkbox::new(key).label(label.to_string()).checked(self.flag(key)).disabled(disabled).on_click(cx.listener(move |this, on: &bool, _, cx| {
-                this.draft.insert(key.into(), (*on).into());
-                cx.notify();
-            })),
+            Checkbox::new(key)
+                .label(label.to_string())
+                .checked(self.flag(key))
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                    this.draft.insert(key.into(), (*on).into());
+                    cx.notify();
+                })),
         )
     }
 
-    fn number(&self, p: &Palette, key: &'static str, label: &str, suffix: &str) -> impl IntoElement {
-        frow(p, label, div().flex().items_center().gap(px(8.)).child(div().w(px(92.)).debug_selector(move || format!("field-{key}")).child(Input::new(&self.inputs[key]).h(CONTROL_H))).child(div().text_color(p.ink_dim).child(suffix.to_string())))
+    fn number(
+        &self,
+        p: &Palette,
+        key: &'static str,
+        label: &str,
+        suffix: &str,
+    ) -> impl IntoElement {
+        frow(
+            p,
+            label,
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .w(px(92.))
+                        .debug_selector(move || format!("field-{key}"))
+                        .child(Input::new(&self.inputs[key]).h(CONTROL_H)),
+                )
+                .child(div().text_color(p.ink_dim).child(suffix.to_string())),
+        )
     }
 }
 
 impl Render for PrefsSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::get(cx).clone();
-        let mut nav = div().flex().flex_col().gap(px(1.)).w(px(184.)).flex_none().py(px(4.)).pr(px(12.)).border_r_1().border_color(p.line);
+        // Settings is a page of boxes and fields: firmer outlines keep them legible.
+        let mut p = Theme::get(cx).clone();
+        p.line = p.line_hard;
+        let mut nav = div()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .w(px(184.))
+            .flex_none()
+            .py(px(4.))
+            .pr(px(12.))
+            .border_r_1()
+            .border_color(p.line);
         for (page, label, ic) in PAGES {
             let active = self.page == page;
             nav = nav.child(
@@ -2362,7 +3627,9 @@ impl Render for PrefsSheet {
                     .h(NAV_ROW_H)
                     .px(px(10.))
                     .rounded(RADIUS)
-                    .when(active, |d| d.bg(p.sel_quiet).font_weight(FontWeight::MEDIUM))
+                    .when(active, |d| {
+                        d.bg(p.sel_quiet).font_weight(FontWeight::MEDIUM)
+                    })
                     .when(!active, |d| d.hover(|s| s.bg(p.hover)))
                     .child(icon(ic, 16., if active { p.accent } else { p.ink_dim }))
                     .child(label)
@@ -2518,7 +3785,45 @@ impl Render for PrefsSheet {
                 let theme = self.string("theme");
                 let options = vec![("classic".to_string(), "Light".to_string()), ("graphite".to_string(), "Dark".to_string())];
                 let label = if theme == "graphite" { "Dark" } else { "Light" }.to_string();
-                card(&p, "Theme", div().child(frow(&p, "Appearance", div().w(px(160.)).child(dropdown(&p, "theme", label, "theme", options, theme, &self.focus))))).into_any_element()
+                let accent = self.string("accent");
+                let mut swatches = div().flex().items_center().gap(px(4.));
+                for (name, title, light, dark) in crate::theme::ACCENTS {
+                    let dark_theme = theme == "graphite";
+                    let colour: Hsla = gpui::rgb(if dark_theme { dark } else { light }).into();
+                    let on = accent == name || (accent.is_empty() && name == "indigo");
+                    swatches = swatches.child(
+                        div()
+                            .id(SharedString::from(format!("accent-{name}")))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.))
+                            .rounded_full()
+                            .border_2()
+                            // The chosen one wears a ring in its own colour, a step out.
+                            .border_color(if on { colour } else { gpui::transparent_black() })
+                            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(title).build(window, cx))
+                            .child(div().flex_none().size(px(14.)).rounded_full().bg(colour))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.draft.insert("accent".into(), name.into());
+                                // Live preview, as the theme gets.
+                                let mut preview = this.original.clone();
+                                preview.theme = this.string("theme");
+                                preview.accent = name.into();
+                                crate::apply_theme(&preview, cx);
+                                cx.notify();
+                            })),
+                    );
+                }
+                card(
+                    &p,
+                    "Theme",
+                    div()
+                        .child(frow(&p, "Appearance", div().w(px(160.)).child(dropdown(&p, "theme", label, "theme", options, theme.clone(), &self.focus))))
+                        .child(frow(&p, "Accent colour", swatches)),
+                )
+                .into_any_element()
             }
         };
 
@@ -2530,16 +3835,21 @@ impl Render for PrefsSheet {
             .on_action(cx.listener(|this, a: &PickOption, _, cx| {
                 match a.field.as_str() {
                     "encryption" => {
-                        this.draft.insert("encryption".into(), a.value.parse::<u64>().unwrap_or(1).into());
+                        this.draft.insert(
+                            "encryption".into(),
+                            a.value.parse::<u64>().unwrap_or(1).into(),
+                        );
                     }
                     "bindInterface" => {
-                        this.draft.insert("bindInterface".into(), a.value.clone().into());
+                        this.draft
+                            .insert("bindInterface".into(), a.value.clone().into());
                     }
                     "theme" => {
                         this.draft.insert("theme".into(), a.value.clone().into());
                         // Live preview while the sheet is open.
                         let mut preview = this.original.clone();
                         preview.theme = a.value.clone();
+                        preview.accent = this.string("accent");
                         crate::apply_theme(&preview, cx);
                     }
                     _ => {}
@@ -2548,16 +3858,31 @@ impl Render for PrefsSheet {
             }))
             .child(title(&p, "Preferences"))
             .child(
-                div()
-                    .flex()
-                    .min_h(px(400.))
-                    .child(nav)
-                    .child(div().id("prefs-page").flex_1().min_w_0().max_h(px(520.)).overflow_y_scroll().pl(px(20.)).child(body)),
+                div().flex().min_h(px(400.)).child(nav).child(
+                    div()
+                        .id("prefs-page")
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(px(520.))
+                        .overflow_y_scroll()
+                        .pl(px(20.))
+                        .child(body),
+                ),
             )
             .child(
                 footer(&p, "Esc to cancel · ↵ to apply")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "prefs-apply".into()).child(button("ok").label("Apply").primary().on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "prefs-apply".into()).child(
+                            button("ok").label("Apply").primary().on_click(
+                                cx.listener(|this, _, window, cx| this.apply(window, cx)),
+                            ),
+                        ),
+                    ),
             )
     }
 }
@@ -2569,7 +3894,12 @@ pub struct PropertiesSheet {
     details: Option<Details>,
 }
 
-pub fn open_properties<V: 'static>(row: Row, details: Option<Details>, window: &mut Window, cx: &mut Context<V>) {
+pub fn open_properties<V: 'static>(
+    row: Row,
+    details: Option<Details>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
     let sheet = cx.new(|_| PropertiesSheet { row, details });
     open(window, cx, 520., sheet, Confirm::Close);
 }
@@ -2586,13 +3916,45 @@ impl Render for PropertiesSheet {
             ("Save Path", r.save_path.clone()),
             ("Total Size", fmt::bytes(r.size as f64, false)),
             ("Selected Size", fmt::bytes(r.wanted_size as f64, false)),
-            ("Pieces", d.map(|d| format!("{} × {}", d.piece_count, fmt::bytes(d.piece_length as f64, false))).unwrap_or("—".into())),
-            ("Private", d.map(|d| if d.private { "Yes" } else { "No" }.to_string()).unwrap_or("—".into())),
-            ("Comment", dash(d.map(|d| d.comment.clone()).unwrap_or_default())),
-            ("Created By", dash(d.map(|d| d.created_by.clone()).unwrap_or_default())),
-            ("Created On", d.filter(|d| d.created_on > 0).map(|d| fmt::datetime(d.created_on)).unwrap_or("—".into())),
+            (
+                "Pieces",
+                d.map(|d| {
+                    format!(
+                        "{} × {}",
+                        d.piece_count,
+                        fmt::bytes(d.piece_length as f64, false)
+                    )
+                })
+                .unwrap_or("—".into()),
+            ),
+            (
+                "Private",
+                d.map(|d| if d.private { "Yes" } else { "No" }.to_string())
+                    .unwrap_or("—".into()),
+            ),
+            (
+                "Comment",
+                dash(d.map(|d| d.comment.clone()).unwrap_or_default()),
+            ),
+            (
+                "Created By",
+                dash(d.map(|d| d.created_by.clone()).unwrap_or_default()),
+            ),
+            (
+                "Created On",
+                d.filter(|d| d.created_on > 0)
+                    .map(|d| fmt::datetime(d.created_on))
+                    .unwrap_or("—".into()),
+            ),
             ("Added On", fmt::datetime(r.added_on)),
-            ("Completed On", if r.completed_on > 0 { fmt::datetime(r.completed_on) } else { "—".into() }),
+            (
+                "Completed On",
+                if r.completed_on > 0 {
+                    fmt::datetime(r.completed_on)
+                } else {
+                    "—".into()
+                },
+            ),
             ("Downloaded", fmt::bytes(r.downloaded as f64, false)),
             ("Uploaded", fmt::bytes(r.uploaded as f64, false)),
             ("Ratio", fmt::ratio(r.ratio)),
@@ -2606,7 +3968,16 @@ impl Render for PropertiesSheet {
                     .flex()
                     .gap(px(12.))
                     .child(div().w(px(130.)).flex_none().text_color(p.ink_dim).child(k))
-                    .child(div().flex_1().min_w_0().font_family(MONO).font_features(crate::theme::plain_mono()).text_size(TEXT_META).overflow_hidden().child(v)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(MONO)
+                            .font_features(crate::theme::plain_mono())
+                            .text_size(TEXT_META)
+                            .overflow_hidden()
+                            .child(v),
+                    ),
             );
         }
         div()
@@ -2614,7 +3985,15 @@ impl Render for PropertiesSheet {
             .flex_col()
             .child(title(&p, format!("Properties — {}", r.name)))
             .child(grid)
-            .child(footer(&p, "Esc or ↵ to close").child(div().debug_selector(|| "close".into()).child(button("close").label("Close").on_click(|_, window, cx| window.close_dialog(cx)))))
+            .child(
+                footer(&p, "Esc or ↵ to close").child(
+                    div().debug_selector(|| "close".into()).child(
+                        button("close")
+                            .label("Close")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+                ),
+            )
     }
 }
 
@@ -2626,16 +4005,42 @@ pub struct LabelStyleSheet {
     color: String,
 }
 
-pub fn open_label_style<V: 'static>(name: String, current: Option<LabelStyle>, window: &mut Window, cx: &mut Context<V>) {
+pub fn open_label_style<V: 'static>(
+    name: String,
+    current: Option<LabelStyle>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
     let (symbol, color) = tag_style(current.as_ref());
-    let sheet = cx.new(|_| LabelStyleSheet { name, symbol: symbol.into(), color: color.into() });
+    let sheet = cx.new(|_| LabelStyleSheet {
+        name,
+        symbol: symbol.into(),
+        color: color.into(),
+    });
     let target = sheet.clone();
-    open(window, cx, 400., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.ok(window, cx)))));
+    open(
+        window,
+        cx,
+        400.,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.ok(window, cx))
+        })),
+    );
 }
 
 impl LabelStyleSheet {
     fn ok(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        send(cx, Command::SetLabelStyle { name: self.name.clone(), style: Some(LabelStyle { symbol: self.symbol.clone(), color: self.color.clone() }) });
+        send(
+            cx,
+            Command::SetLabelStyle {
+                name: self.name.clone(),
+                style: Some(LabelStyle {
+                    symbol: self.symbol.clone(),
+                    color: self.color.clone(),
+                }),
+            },
+        );
         window.close_dialog(cx);
     }
 }
@@ -2643,8 +4048,12 @@ impl LabelStyleSheet {
 impl Render for LabelStyleSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).clone();
-        let colors = color_row(&p, &self.color, cx, |this: &mut Self, c| this.color = c.into());
-        let symbols = symbol_grid(&p, &self.symbol, cx, |this: &mut Self, s| this.symbol = s.into());
+        let colors = color_row(&p, &self.color, cx, |this: &mut Self, c| {
+            this.color = c.into()
+        });
+        let symbols = symbol_grid(&p, &self.symbol, cx, |this: &mut Self, s| {
+            this.symbol = s.into()
+        });
         let small = |t: &str| small_heading(&p, t);
         div()
             .flex()
@@ -2670,23 +4079,48 @@ impl Render for LabelStyleSheet {
             .child(symbols)
             .child(
                 footer(&p, "Esc to cancel · ↵ to save")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "label-ok".into()).child(button("ok").label("OK").primary().on_click(cx.listener(|this, _, window, cx| this.ok(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "label-ok".into()).child(
+                            button("ok")
+                                .label("OK")
+                                .primary()
+                                .on_click(cx.listener(|this, _, window, cx| this.ok(window, cx))),
+                        ),
+                    ),
             )
     }
 }
 
 fn small_heading(p: &Palette, text: &str) -> Div {
-    div().mb(px(8.)).text_size(TEXT_CAPTION).font_weight(FontWeight::SEMIBOLD).text_color(p.ink_faint).child(text.to_string())
+    div()
+        .mb(px(8.))
+        .text_size(TEXT_CAPTION)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.ink_faint)
+        .child(text.to_string())
 }
 
 /// The label hues as a row of swatches, `selected` ringed; a click hands the
 /// hue to `set`.
-fn color_row<T: 'static>(p: &Palette, selected: &str, cx: &mut Context<T>, set: fn(&mut T, &'static str)) -> Div {
+fn color_row<T: 'static>(
+    p: &Palette,
+    selected: &str,
+    cx: &mut Context<T>,
+    set: fn(&mut T, &'static str),
+) -> Div {
     let mut colors = div().flex().justify_between().mb(px(18.));
     for c in TAG_COLORS {
         let on = selected == c;
-        let swatch = div().id(c).debug_selector(move || format!("color-{c}")).size(px(26.)).rounded_full();
+        let swatch = div()
+            .id(c)
+            .debug_selector(move || format!("color-{c}"))
+            .size(px(26.))
+            .rounded_full();
         // Ink follows the theme, so its swatch shows both faces, dark | light.
         // Drawn in layers rather than with a border, which would take room from
         // the halves and leave it smaller than its neighbours. The half that
@@ -2694,31 +4128,45 @@ fn color_row<T: 'static>(p: &Palette, selected: &str, cx: &mut Context<T>, set: 
         // and reads smaller than the other.
         let swatch = if c == "ink" {
             let (dark, light) = Palette::ink_pair();
-            let layer = |name: &str, color: Hsla| icon(name, 26., color).absolute().top_0().left_0();
-            let edge = if p.ink == dark { "arc-right" } else { "arc-left" };
+            let layer =
+                |name: &str, color: Hsla| icon(name, 26., color).absolute().top_0().left_0();
+            let edge = if p.ink == dark {
+                "arc-right"
+            } else {
+                "arc-left"
+            };
             swatch
                 .relative()
                 .child(layer("half-left", dark))
                 .child(layer("half-right", light))
-                .child(if on { layer("ring", p.accent) } else { layer(edge, p.line_hard) })
+                .child(if on {
+                    layer("ring", p.accent)
+                } else {
+                    layer(edge, p.line_hard)
+                })
         } else {
-            swatch.bg(p.tag(c)).when(on, |d| d.border_2().border_color(p.accent))
-        };
-        colors = colors.child(
             swatch
-                .hover(|s| s.opacity(0.85))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    set(this, c);
-                    cx.notify();
-                })),
-        );
+                .bg(p.tag(c))
+                .when(on, |d| d.border_2().border_color(p.accent))
+        };
+        colors = colors.child(swatch.hover(|s| s.opacity(0.85)).on_click(cx.listener(
+            move |this, _, _, cx| {
+                set(this, c);
+                cx.notify();
+            },
+        )));
     }
     colors
 }
 
 /// The label symbols as rows of tiles that share the width, `selected`
 /// outlined; a click hands the symbol to `set`.
-fn symbol_grid<T: 'static>(p: &Palette, selected: &str, cx: &mut Context<T>, set: fn(&mut T, &'static str)) -> Div {
+fn symbol_grid<T: 'static>(
+    p: &Palette,
+    selected: &str,
+    cx: &mut Context<T>,
+    set: fn(&mut T, &'static str),
+) -> Div {
     let mut grid = div().flex().flex_col().gap(px(6.));
     for chunk in TAG_SYMBOLS.chunks(SYMBOLS_PER_ROW) {
         let mut row = div().flex().gap(px(6.));
@@ -2736,7 +4184,11 @@ fn symbol_grid<T: 'static>(p: &Palette, selected: &str, cx: &mut Context<T>, set
                     .rounded(RADIUS)
                     .bg(if on { p.accent_soft } else { p.sunken })
                     .border_1()
-                    .border_color(if on { p.accent } else { gpui::transparent_black() })
+                    .border_color(if on {
+                        p.accent
+                    } else {
+                        gpui::transparent_black()
+                    })
                     .child(icon(s, 18., p.ink))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         set(this, s);
@@ -2761,12 +4213,29 @@ pub struct NewLabelSheet {
 }
 
 /// Asks for a new label's name, colour and symbol.
-pub fn open_new_label<V: 'static>(window: &mut Window, cx: &mut Context<V>, ok: impl Fn(String, LabelStyle, &mut App) + 'static) {
+pub fn open_new_label<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    ok: impl Fn(String, LabelStyle, &mut App) + 'static,
+) {
     let input = text_input(window, cx, "", "");
     let (symbol, color) = tag_style(None);
-    let sheet = cx.new(|_| NewLabelSheet { input: input.clone(), symbol: symbol.into(), color: color.into(), on_ok: Rc::new(ok) });
+    let sheet = cx.new(|_| NewLabelSheet {
+        input: input.clone(),
+        symbol: symbol.into(),
+        color: color.into(),
+        on_ok: Rc::new(ok),
+    });
     let target = sheet.clone();
-    open(window, cx, 400., sheet, Confirm::With(Rc::new(move |window, cx| target.update(cx, |s, cx| s.submit(window, cx)))));
+    open(
+        window,
+        cx,
+        400.,
+        sheet,
+        Confirm::With(Rc::new(move |window, cx| {
+            target.update(cx, |s, cx| s.submit(window, cx))
+        })),
+    );
     input.update(cx, |s, cx| s.focus(window, cx));
 }
 
@@ -2776,7 +4245,14 @@ impl NewLabelSheet {
         if name.is_empty() {
             return;
         }
-        (self.on_ok)(name, LabelStyle { symbol: self.symbol.clone(), color: self.color.clone() }, cx);
+        (self.on_ok)(
+            name,
+            LabelStyle {
+                symbol: self.symbol.clone(),
+                color: self.color.clone(),
+            },
+            cx,
+        );
         window.close_dialog(cx);
     }
 }
@@ -2784,22 +4260,44 @@ impl NewLabelSheet {
 impl Render for NewLabelSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).clone();
-        let colors = color_row(&p, &self.color, cx, |this: &mut Self, c| this.color = c.into());
-        let symbols = symbol_grid(&p, &self.symbol, cx, |this: &mut Self, s| this.symbol = s.into());
+        let colors = color_row(&p, &self.color, cx, |this: &mut Self, c| {
+            this.color = c.into()
+        });
+        let symbols = symbol_grid(&p, &self.symbol, cx, |this: &mut Self, s| {
+            this.symbol = s.into()
+        });
         div()
             .flex()
             .flex_col()
             .child(title(&p, "New Label"))
             .child(small_heading(&p, "NAME"))
-            .child(div().mb(px(18.)).child(Input::new(&self.input).h(CONTROL_H).prefix(icon(&self.symbol, 16., p.tag(&self.color)))))
+            .child(
+                div()
+                    .mb(px(18.))
+                    .child(Input::new(&self.input).h(CONTROL_H).prefix(icon(
+                        &self.symbol,
+                        16.,
+                        p.tag(&self.color),
+                    ))),
+            )
             .child(small_heading(&p, "COLOR"))
             .child(colors)
             .child(small_heading(&p, "SYMBOL"))
             .child(symbols)
             .child(
                 footer(&p, "Esc to cancel · ↵ to create")
-                    .child(button("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(div().debug_selector(|| "new-label-ok".into()).child(button("ok").label("OK").primary().on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))))),
+                    .child(
+                        button("cancel")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        div().debug_selector(|| "new-label-ok".into()).child(
+                            button("ok").label("OK").primary().on_click(
+                                cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                            ),
+                        ),
+                    ),
             )
     }
 }
@@ -2825,3 +4323,4 @@ mod tests {
         assert!(tracker_tiers("\n\n").is_empty());
     }
 }
+

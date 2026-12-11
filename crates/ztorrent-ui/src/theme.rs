@@ -3,14 +3,20 @@
 //! custom properties in snake_case, so a comment or lesson written about the
 //! stylesheet still points at the right colour here.
 //!
-//! Aliases stay aliases: the sidebar icon colours are the state colours by
+//! Aliases stay aliases: the list's state icon colours are the state colours by
 //! another name, computed from them rather than repeated.
 
 use gpui::{App, FontFeatures, Global, Hsla, Pixels, Rgba, px};
 use std::sync::Arc;
 
 fn c(r: u8, g: u8, b: u8, a: f32) -> Hsla {
-    Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a }.into()
+    Rgba {
+        r: r as f32 / 255.,
+        g: g as f32 / 255.,
+        b: b as f32 / 255.,
+        a,
+    }
+    .into()
 }
 
 fn hex(v: u32) -> Hsla {
@@ -94,7 +100,7 @@ impl Palette {
             raised: hex(0xffffff),
             line: c(0, 0, 0, 0.20),
             line_soft: c(0, 0, 0, 0.13),
-            line_hard: c(0, 0, 0, 0.32),
+            line_hard: c(0, 0, 0, 0.42),
             divider: c(0, 0, 0, 0.45),
             ink: hex(0x17181c),
             ink_dim: hex(0x3d4249),
@@ -155,7 +161,7 @@ impl Palette {
             raised: hex(0x24262b),
             line: c(255, 255, 255, 0.19),
             line_soft: c(255, 255, 255, 0.12),
-            line_hard: c(255, 255, 255, 0.29),
+            line_hard: c(255, 255, 255, 0.38),
             divider: c(255, 255, 255, 0.40),
             ink,
             ink_dim,
@@ -205,22 +211,12 @@ impl Palette {
         }
     }
 
-    // Sidebar category icons: each state wears the colour it wears everywhere
-    // else, so the sidebar reads as a key to the list.
-    pub fn ic_downloading(&self) -> Hsla {
-        self.down
-    }
+    // State icon colours, as the list draws them.
     pub fn ic_seeding(&self) -> Hsla {
         self.state_seed
     }
     pub fn ic_completed(&self) -> Hsla {
         self.state_fin
-    }
-    pub fn ic_active(&self) -> Hsla {
-        self.state_active
-    }
-    pub fn ic_inactive(&self) -> Hsla {
-        self.state_idle
     }
 
     /// The text colour of each theme, light first: what an "ink" label wears.
@@ -243,6 +239,42 @@ impl Palette {
     }
 }
 
+/// The accent colours on offer: name, label, then the light and dark shades.
+/// The dark shade is lighter, so it holds up on the dark background.
+pub const ACCENTS: [(&str, &str, u32, u32); 8] = [
+    ("indigo", "Indigo", 0x5b5bd6, 0x7c7cf0),
+    ("blue", "Blue", 0x0a6cff, 0x4c9aff),
+    ("teal", "Teal", 0x0f8f8a, 0x2fc4bd),
+    ("green", "Green", 0x2f9e44, 0x4cc767),
+    ("orange", "Orange", 0xe8590c, 0xff8a3d),
+    ("red", "Red", 0xe03131, 0xff6b6b),
+    ("pink", "Pink", 0xd6336c, 0xf06595),
+    ("graphite", "Graphite", 0x495057, 0x9aa3ad),
+];
+
+/// A colour part way from `a` to `b`.
+fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let l = |x: f32, y: f32| x + (y - x) * t;
+    Rgba { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }.into()
+}
+
+impl Palette {
+    /// This palette wearing the named accent; an unknown name keeps indigo.
+    pub fn with_accent(mut self, name: &str, dark: bool) -> Palette {
+        let Some(&(_, _, light, darkv)) = ACCENTS.iter().find(|a| a.0 == name) else {
+            return self;
+        };
+        let a = hex(if dark { darkv } else { light });
+        self.accent = a;
+        // Hover goes towards the background's opposite, as indigo's did.
+        self.accent_hover = mix(a, if dark { hex(0xffffff) } else { hex(0x000000) }, 0.15);
+        self.accent_soft = a.opacity(if dark { 0.18 } else { 0.12 });
+        self.sel = a.opacity(if dark { 0.36 } else { 0.28 });
+        self
+    }
+}
+
 /// The active palette, as a GPUI global every view reads.
 #[derive(Clone)]
 pub struct Theme {
@@ -253,10 +285,14 @@ pub struct Theme {
 impl Global for Theme {}
 
 impl Theme {
-    pub fn for_setting(theme: &str) -> Theme {
+    pub fn for_setting(theme: &str, accent: &str) -> Theme {
         let dark = theme == "graphite";
-        let p = if dark { Palette::graphite() } else { Palette::classic() };
-        Theme { dark, p }
+        let p = if dark {
+            Palette::graphite()
+        } else {
+            Palette::classic()
+        };
+        Theme { dark, p: p.with_accent(accent, dark) }
     }
 
     pub fn get(cx: &App) -> &Palette {
@@ -293,7 +329,9 @@ pub const MONO: &str = "JetBrains Mono";
 pub fn fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
     macro_rules! font {
         ($file:literal) => {
-            std::borrow::Cow::Borrowed(&include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/", $file))[..])
+            std::borrow::Cow::Borrowed(
+                &include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/", $file))[..],
+            )
         };
     }
     vec![

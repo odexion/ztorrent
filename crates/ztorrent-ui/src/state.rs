@@ -23,7 +23,16 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::General, Tab::Summary, Tab::Trackers, Tab::Peers, Tab::Pieces, Tab::Files, Tab::Speed, Tab::Logger];
+    pub const ALL: [Tab; 8] = [
+        Tab::General,
+        Tab::Summary,
+        Tab::Trackers,
+        Tab::Peers,
+        Tab::Pieces,
+        Tab::Files,
+        Tab::Speed,
+        Tab::Logger,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -52,7 +61,9 @@ impl Tab {
     }
 
     pub fn parse(s: &str) -> Option<Tab> {
-        Tab::ALL.into_iter().find(|t| t.label().eq_ignore_ascii_case(s))
+        Tab::ALL
+            .into_iter()
+            .find(|t| t.label().eq_ignore_ascii_case(s))
     }
 }
 
@@ -102,7 +113,12 @@ impl AppState {
         let widths = boot
             .columns
             .as_ref()
-            .map(|c| c.widths.iter().map(|(k, v)| (k.clone(), *v as f32)).collect())
+            .map(|c| {
+                c.widths
+                    .iter()
+                    .map(|(k, v)| (k.clone(), *v as f32))
+                    .collect()
+            })
             .unwrap_or_default();
         let state = AppState {
             rows: boot.rows,
@@ -132,12 +148,19 @@ impl AppState {
     pub fn columns_record(&self) -> Columns {
         Columns {
             order: self.columns.clone(),
-            widths: self.widths.iter().map(|(k, v)| (k.clone(), *v as f64)).collect(),
+            widths: self
+                .widths
+                .iter()
+                .map(|(k, v)| (k.clone(), *v as f64))
+                .collect(),
         }
     }
 
     pub fn width(&self, key: &str) -> f32 {
-        self.widths.get(key).copied().unwrap_or_else(|| columns::find(key).map(|c| c.width).unwrap_or(80.))
+        self.widths
+            .get(key)
+            .copied()
+            .unwrap_or_else(|| columns::find(key).map(|c| c.width).unwrap_or(80.))
     }
 
     pub fn set_width(&mut self, key: &str, w: f32) {
@@ -147,10 +170,19 @@ impl AppState {
     /// Takes a tick. Returns true when the selection changed because a torrent
     /// went away, or when the first rows arrived and one was auto-selected --
     /// either way the caller has to ask the engine for new details.
-    pub fn apply_tick(&mut self, rows: Vec<Row>, globals: Globals, details: Option<Details>) -> bool {
-        self.global_history.push(globals.download_speed, globals.upload_speed);
+    pub fn apply_tick(
+        &mut self,
+        rows: Vec<Row>,
+        globals: Globals,
+        details: Option<Details>,
+    ) -> bool {
+        self.global_history
+            .push(globals.download_speed, globals.upload_speed);
         for r in &rows {
-            self.history.entry(r.id.clone()).or_default().push(r.download_speed, r.upload_speed);
+            self.history
+                .entry(r.id.clone())
+                .or_default()
+                .push(r.download_speed, r.upload_speed);
         }
         let live: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         self.history.retain(|id, _| live.contains(id.as_str()));
@@ -175,7 +207,11 @@ impl AppState {
         if !self.did_auto_select && !self.rows.is_empty() {
             self.did_auto_select = true;
             if self.selection.is_empty() {
-                let first = self.visible_rows().first().map(|r| r.id.clone()).or_else(|| self.rows.first().map(|r| r.id.clone()));
+                let first = self
+                    .visible_rows()
+                    .first()
+                    .map(|r| r.id.clone())
+                    .or_else(|| self.rows.first().map(|r| r.id.clone()));
                 if let Some(id) = first {
                     self.select(&id, false, false);
                     changed = true;
@@ -199,9 +235,17 @@ impl AppState {
             .rows
             .iter()
             .filter(|r| self.category.matches(r))
-            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q) || r.labels.iter().any(|l| l.to_lowercase().contains(&q)))
+            .filter(|r| {
+                q.is_empty()
+                    || r.name.to_lowercase().contains(&q)
+                    || r.labels.iter().any(|l| l.to_lowercase().contains(&q))
+            })
             .collect();
-        let key = if columns::find(&self.sort_key).is_some() { self.sort_key.as_str() } else { "#" };
+        let key = if columns::find(&self.sort_key).is_some() {
+            self.sort_key.as_str()
+        } else {
+            "#"
+        };
         rows.sort_by(|a, b| {
             let o = columns::compare_rows(key, a, b);
             if self.sort_desc { o.reverse() } else { o }
@@ -213,7 +257,11 @@ impl AppState {
     /// rest never reach a row hidden by the filter or the search. True when
     /// the selection changed.
     pub fn keep_visible_selection(&mut self) -> bool {
-        let visible: std::collections::HashSet<String> = self.visible_rows().into_iter().map(|r| r.id.clone()).collect();
+        let visible: std::collections::HashSet<String> = self
+            .visible_rows()
+            .into_iter()
+            .map(|r| r.id.clone())
+            .collect();
         let before = self.selection.len();
         self.selection.retain(|id| visible.contains(id));
         self.selection.len() != before
@@ -250,8 +298,12 @@ impl AppState {
     pub fn select(&mut self, id: &str, additive: bool, range: bool) {
         if range {
             if let Some(anchor) = self.anchor.clone() {
-                let visible: Vec<String> = self.visible_rows().iter().map(|r| r.id.clone()).collect();
-                if let (Some(a), Some(b)) = (visible.iter().position(|x| *x == anchor), visible.iter().position(|x| x == id)) {
+                let visible: Vec<String> =
+                    self.visible_rows().iter().map(|r| r.id.clone()).collect();
+                if let (Some(a), Some(b)) = (
+                    visible.iter().position(|x| *x == anchor),
+                    visible.iter().position(|x| x == id),
+                ) {
                     if !additive {
                         self.selection.clear();
                     }
@@ -291,7 +343,10 @@ impl AppState {
         if visible.is_empty() {
             return None;
         }
-        let cur = self.anchor.as_ref().and_then(|a| visible.iter().position(|v| v == a));
+        let cur = self
+            .anchor
+            .as_ref()
+            .and_then(|a| visible.iter().position(|v| v == a));
         let next = match cur {
             None => 0,
             Some(c) if down => (c + 1).min(visible.len() - 1),
@@ -314,12 +369,31 @@ impl AppState {
     pub fn speed_cap_label(&self) -> String {
         let s = &self.settings;
         let alt = s.alt_speed_enabled;
-        let (dn, up) = if alt { (s.alt_download_rate, s.alt_upload_rate) } else { (s.max_download_rate, s.max_upload_rate) };
+        let (dn, up) = if alt {
+            (s.alt_download_rate, s.alt_upload_rate)
+        } else {
+            (s.max_download_rate, s.max_upload_rate)
+        };
         if dn == 0 && up == 0 {
-            return if alt { "Alt: no limit".into() } else { "No limit".into() };
+            return if alt {
+                "Alt: no limit".into()
+            } else {
+                "No limit".into()
+            };
         }
-        let part = |v: u64, sym: &str| if v > 0 { format!("{sym}{v} kB/s") } else { format!("{sym}∞") };
-        format!("{}: {} {}", if alt { "Alt" } else { "Limit" }, part(dn, "↓"), part(up, "↑"))
+        let part = |v: u64, sym: &str| {
+            if v > 0 {
+                format!("{sym}{v} kB/s")
+            } else {
+                format!("{sym}∞")
+            }
+        };
+        format!(
+            "{}: {} {}",
+            if alt { "Alt" } else { "Limit" },
+            part(dn, "↓"),
+            part(up, "↑")
+        )
     }
 }
 
@@ -328,7 +402,15 @@ mod tests {
     use super::*;
 
     fn row(id: &str, order: i64, name: &str, state: State, done: f64) -> Row {
-        Row { id: id.into(), order, name: name.into(), state, done, eta: f64::INFINITY, ..Default::default() }
+        Row {
+            id: id.into(),
+            order,
+            name: name.into(),
+            state,
+            done,
+            eta: f64::INFINITY,
+            ..Default::default()
+        }
     }
 
     fn app(rows: Vec<Row>) -> AppState {
@@ -345,7 +427,13 @@ mod tests {
             row("c", 2, "Other", State::Stopped, 1.0),
         ]);
         s.toggle_sort("name");
-        assert_eq!(s.visible_rows().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["b", "a", "c"]);
+        assert_eq!(
+            s.visible_rows()
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "a", "c"]
+        );
         s.toggle_sort("name");
         assert_eq!(s.visible_rows()[0].id, "c");
         s.category = Category::Completed;
@@ -357,7 +445,9 @@ mod tests {
 
     #[test]
     fn selection_like_finder() {
-        let mut s = app((0..5).map(|i| row(&i.to_string(), i, "x", State::Paused, 0.0)).collect());
+        let mut s = app((0..5)
+            .map(|i| row(&i.to_string(), i, "x", State::Paused, 0.0))
+            .collect());
         s.select("1", false, false);
         s.select("3", false, true);
         assert_eq!(s.selection, ["1", "2", "3"]);
@@ -374,15 +464,35 @@ mod tests {
     #[test]
     fn ticks_drop_stale_details_and_vanished_selections() {
         let mut s = app(vec![]);
-        let changed = s.apply_tick(vec![row("a", 0, "A", State::Paused, 0.0), row("b", 1, "B", State::Paused, 0.0)], Globals::default(), None);
+        let changed = s.apply_tick(
+            vec![
+                row("a", 0, "A", State::Paused, 0.0),
+                row("b", 1, "B", State::Paused, 0.0),
+            ],
+            Globals::default(),
+            None,
+        );
         assert!(changed, "first rows auto-select");
         assert_eq!(s.selection, ["a"]);
-        let stale = Details { id: "b".into(), ..Default::default() };
+        let stale = Details {
+            id: "b".into(),
+            ..Default::default()
+        };
         s.apply_tick(s.rows.clone(), Globals::default(), Some(stale));
-        assert!(s.details.is_none(), "details for another torrent are ignored");
-        let changed = s.apply_tick(vec![row("b", 1, "B", State::Paused, 0.0)], Globals::default(), None);
+        assert!(
+            s.details.is_none(),
+            "details for another torrent are ignored"
+        );
+        let changed = s.apply_tick(
+            vec![row("b", 1, "B", State::Paused, 0.0)],
+            Globals::default(),
+            None,
+        );
         assert!(changed && s.selection.is_empty());
-        assert!(!s.history.contains_key("a"), "history of a removed torrent is dropped");
+        assert!(
+            !s.history.contains_key("a"),
+            "history of a removed torrent is dropped"
+        );
     }
 
     #[test]

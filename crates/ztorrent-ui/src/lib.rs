@@ -2,9 +2,9 @@
 
 mod actions;
 mod assets;
-mod bridge;
 #[cfg(test)]
 mod behavior;
+mod bridge;
 mod detail;
 pub mod dialogs;
 mod grid;
@@ -12,12 +12,12 @@ mod icons;
 mod menus;
 mod platform;
 mod progress;
+mod rows;
 mod sidebar;
 mod state;
 mod status_bar;
 mod theme;
 mod toolbar;
-mod rows;
 mod widgets;
 mod workspace;
 
@@ -49,13 +49,20 @@ pub struct RunOptions {
 /// Where the four sample torrents are: beside the executable in a packaged
 /// build, in the repository in a development one.
 pub fn samples_dir() -> PathBuf {
-    let dev = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sample-torrents"));
+    let dev = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../sample-torrents"
+    ));
     if cfg!(debug_assertions) && dev.exists() {
         return dev;
     }
     let exe = std::env::current_exe().unwrap_or_default();
     let dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    for candidate in [dir.join("../Resources/sample-torrents"), dir.join("sample-torrents"), dir.join("../share/ztorrent/sample-torrents")] {
+    for candidate in [
+        dir.join("../Resources/sample-torrents"),
+        dir.join("sample-torrents"),
+        dir.join("../share/ztorrent/sample-torrents"),
+    ] {
         if candidate.exists() {
             return candidate;
         }
@@ -80,8 +87,17 @@ pub fn apply_theme(settings: &Settings, cx: &mut App) {
     }
     fn config(p: &theme::Palette, dark: bool) -> Rc<ThemeConfig> {
         let mut c = ThemeConfig::default();
-        c.name = if dark { "ztorrent Graphite" } else { "ztorrent Classic" }.into();
-        c.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+        c.name = if dark {
+            "ztorrent Graphite"
+        } else {
+            "ztorrent Classic"
+        }
+        .into();
+        c.mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
         c.font_size = Some(13.0);
         c.font_family = Some(theme::SANS.into());
         c.mono_font_family = Some(theme::MONO.into());
@@ -112,16 +128,24 @@ pub fn apply_theme(settings: &Settings, cx: &mut App) {
         Rc::new(c)
     }
 
-    let ours = theme::Theme::for_setting(&settings.theme);
+    let ours = theme::Theme::for_setting(&settings.theme, &settings.accent);
     let dark = ours.dark;
     platform::set_appearance(dark);
     cx.set_global(ours);
     {
         let t = ComponentTheme::global_mut(cx);
-        t.light_theme = config(&theme::Palette::classic(), false);
-        t.dark_theme = config(&theme::Palette::graphite(), true);
+        t.light_theme = config(&theme::Palette::classic().with_accent(&settings.accent, false), false);
+        t.dark_theme = config(&theme::Palette::graphite().with_accent(&settings.accent, true), true);
     }
-    ComponentTheme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
+    ComponentTheme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        None,
+        cx,
+    );
     cx.refresh_windows();
 }
 
@@ -150,7 +174,14 @@ pub fn set_app_identity(cx: &App) {
     cx.set_app_identity("dev.zaf4.ztorrent", "ztorrent");
 }
 
-fn open_window(boot: Bootstrap, version: String, events: flume::Receiver<Event>, updates: flume::Receiver<ztorrent_core::update::UpdateStatus>, opens: flume::Receiver<String>, cx: &mut App) {
+fn open_window(
+    boot: Bootstrap,
+    version: String,
+    events: flume::Receiver<Event>,
+    updates: flume::Receiver<ztorrent_core::update::UpdateStatus>,
+    opens: flume::Receiver<String>,
+    cx: &mut App,
+) {
     let size_ = size(px(1180.), px(760.));
     let bounds = match &boot.window {
         Some(w) if w.width >= 820. && w.height >= 480. => {
@@ -167,16 +198,24 @@ fn open_window(boot: Bootstrap, version: String, events: flume::Receiver<Event>,
         // On macOS the title is drawn by us as a slim strip (workspace.rs), with
         // the traffic lights set into it.
         titlebar: Some(if cfg!(target_os = "macos") {
-            TitlebarOptions { title: Some("ztorrent".into()), appears_transparent: true, traffic_light_position: Some(point(px(12.), px(10.))) }
+            TitlebarOptions {
+                title: Some("ztorrent".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(12.), px(10.))),
+            }
         } else {
-            TitlebarOptions { title: Some("ztorrent".into()), ..Default::default() }
+            TitlebarOptions {
+                title: Some("ztorrent".into()),
+                ..Default::default()
+            }
         }),
         window_min_size: Some(size(px(820.), px(480.))),
         app_id: Some("dev.zaf4.ztorrent".into()),
         ..Default::default()
     };
     let result = cx.open_window(options, |window, cx| {
-        let view = cx.new(|cx| workspace::Workspace::new(boot, version, events, updates, opens, window, cx));
+        let view = cx
+            .new(|cx| workspace::Workspace::new(boot, version, events, updates, opens, window, cx));
         cx.new(|cx| Root::new(view, window, cx))
     });
     if let Err(err) = result {
@@ -185,7 +224,15 @@ fn open_window(boot: Bootstrap, version: String, events: flume::Receiver<Event>,
 }
 
 pub fn run(options: RunOptions) {
-    let RunOptions { commands, events, updates, update_events, opens, version, args } = options;
+    let RunOptions {
+        commands,
+        events,
+        updates,
+        update_events,
+        opens,
+        version,
+        args,
+    } = options;
     let (open_tx, open_rx) = opens;
     for arg in args.iter().filter(|a| !a.starts_with('-')) {
         if arg.starts_with("magnet:") || arg.to_ascii_lowercase().ends_with(".torrent") {
@@ -202,11 +249,24 @@ pub fn run(options: RunOptions) {
         }
     });
 
-    let (reopen_commands, reopen_version, reopen_events, reopen_updates, reopen_opens) = (commands.clone(), version.clone(), events.clone(), update_events.clone(), open_rx.clone());
+    let (reopen_commands, reopen_version, reopen_events, reopen_updates, reopen_opens) = (
+        commands.clone(),
+        version.clone(),
+        events.clone(),
+        update_events.clone(),
+        open_rx.clone(),
+    );
     app.on_reopen(move |cx| {
         if cx.windows().is_empty() {
             let boot = bootstrap(&reopen_commands);
-            open_window(boot, reopen_version.clone(), reopen_events.clone(), reopen_updates.clone(), reopen_opens.clone(), cx);
+            open_window(
+                boot,
+                reopen_version.clone(),
+                reopen_events.clone(),
+                reopen_updates.clone(),
+                reopen_opens.clone(),
+                cx,
+            );
         }
     });
 
@@ -219,7 +279,9 @@ pub fn run(options: RunOptions) {
         #[cfg(target_os = "linux")]
         {
             let noto: &'static [u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
-            let _ = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(noto)]);
+            let _ = cx
+                .text_system()
+                .add_fonts(vec![std::borrow::Cow::Borrowed(noto)]);
         }
         if let Err(err) = cx.text_system().add_fonts(theme::fonts()) {
             eprintln!("[ztorrent] could not load the bundled fonts: {err}");
@@ -230,8 +292,13 @@ pub fn run(options: RunOptions) {
         actions::bind_keys(cx);
 
         let boot = bootstrap(&commands);
-        let _ = updates.send(ztorrent_core::update::UpdateCommand::SetAutomatic(boot.settings.auto_update));
-        cx.set_global(dialogs::Library { settings: boot.settings.clone(), labels: boot.labels.clone() });
+        let _ = updates.send(ztorrent_core::update::UpdateCommand::SetAutomatic(
+            boot.settings.auto_update,
+        ));
+        cx.set_global(dialogs::Library {
+            settings: boot.settings.clone(),
+            labels: boot.labels.clone(),
+        });
         apply_theme(&boot.settings, cx);
         menus::set_menus(&boot.settings, &boot.labels, cx);
 
@@ -252,25 +319,44 @@ pub fn run(options: RunOptions) {
         })
         .detach();
 
-        open_window(boot, version.clone(), events.clone(), update_events.clone(), open_rx.clone(), cx);
+        open_window(
+            boot,
+            version.clone(),
+            events.clone(),
+            update_events.clone(),
+            open_rx.clone(),
+            cx,
+        );
         cx.activate(true);
 
         // --action=ztorrent::Preferences dispatches a named action once the window
         // is up (after --action-delay=N seconds, so the first rows can arrive):
         // the hook scripted screenshots and UI checks drive the app with.
-        let delay = args.iter().find_map(|a| a.strip_prefix("--action-delay=")).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let names: Vec<String> = args.iter().filter_map(|a| a.strip_prefix("--action=")).map(String::from).collect();
+        let delay = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--action-delay="))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let names: Vec<String> = args
+            .iter()
+            .filter_map(|a| a.strip_prefix("--action="))
+            .map(String::from)
+            .collect();
         if !names.is_empty() {
             cx.spawn(async move |cx| {
                 if delay > 0 {
-                    cx.background_executor().timer(Duration::from_secs(delay)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_secs(delay))
+                        .await;
                 }
                 let _ = cx.update(|cx| {
                     for name in &names {
                         match cx.build_action(name, None) {
                             Ok(action) => {
                                 if let Some(window) = cx.windows().first().copied() {
-                                    let _ = window.update(cx, |_, window, cx| window.dispatch_action(action, cx));
+                                    let _ = window.update(cx, |_, window, cx| {
+                                        window.dispatch_action(action, cx)
+                                    });
                                 }
                             }
                             Err(err) => eprintln!("[ztorrent] unknown action {name}: {err}"),

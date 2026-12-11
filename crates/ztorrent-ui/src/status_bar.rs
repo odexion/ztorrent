@@ -9,15 +9,30 @@ use gpui_component::tooltip::Tooltip;
 use ztorrent_core::fmt;
 
 impl Workspace {
-    pub fn render_status_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_status_bar(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = Theme::get(cx).clone();
         let g = &self.state.globals;
-        let pill = || div().flex().items_center().gap(px(6.)).h(px(20.)).px(px(10.)).rounded(px(5.));
+        let pill = || {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .h(px(20.))
+                .px(px(10.))
+                .rounded(px(5.))
+        };
         let dot = |c: Hsla| div().size(px(8.)).rounded_full().bg(c).flex_none();
 
         let dht = if g.dht_enabled {
             if g.dht_ready {
-                pill().pl_0().child(dot(p.ok)).child(format!("DHT: {} nodes", g.dht_nodes))
+                pill()
+                    .pl_0()
+                    .child(dot(p.ok))
+                    .child(format!("DHT: {} nodes", g.dht_nodes))
             } else {
                 pill().pl_0().child(dot(p.warn)).child("DHT: starting")
             }
@@ -27,7 +42,11 @@ impl Workspace {
 
         let alt = self.state.settings.alt_speed_enabled;
         let hint = alt_speed_hint(alt);
-        let (alt_bg, alt_fg) = if alt { (p.warn_soft, p.warn) } else { (gpui::transparent_black(), p.ink_dim) };
+        let (alt_bg, alt_fg) = if alt {
+            (p.warn_soft, p.warn)
+        } else {
+            (gpui::transparent_black(), p.ink_dim)
+        };
         let alt_pill = pill()
             .id("sb-alt")
             .gap(px(7.))
@@ -36,7 +55,13 @@ impl Workspace {
             .when(alt, |d| d.font_weight(FontWeight::MEDIUM))
             .child(icon("alt-speed", 13., alt_fg))
             .child(self.state.speed_cap_label())
-            .hover(move |s| if alt { s } else { s.bg(p.hover).text_color(p.ink) })
+            .hover(move |s| {
+                if alt {
+                    s
+                } else {
+                    s.bg(p.hover).text_color(p.ink)
+                }
+            })
             .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleAltSpeed), cx));
 
@@ -46,7 +71,9 @@ impl Workspace {
             .hover(|s| s.opacity(1.0).bg(p.hover))
             .child(crate::icons::bold_icon("logo", 14., p.ink))
             .child(version.clone())
-            .tooltip(move |window, cx| Tooltip::new(format!("ztorrent {version} -- About ztorrent")).build(window, cx))
+            .tooltip(move |window, cx| {
+                Tooltip::new(format!("ztorrent {version} -- About ztorrent")).build(window, cx)
+            })
             .on_click(|_, window, cx| window.dispatch_action(Box::new(About), cx));
 
         div()
@@ -62,21 +89,35 @@ impl Workspace {
             .border_color(p.line)
             .font_features(tabular())
             .child(dht)
-            .child(pill().child(crate::widgets::count(self.state.rows.len() as u64, "torrent", "torrents")))
+            .child(pill().child(crate::widgets::count(
+                self.state.rows.len() as u64,
+                "torrent",
+                "torrents",
+            )))
             .child(div().flex_1())
-            .when(!cfg!(target_os = "macos"), |d| d.children(self.render_update_pill(cx)))
+            .when(!cfg!(target_os = "macos"), |d| {
+                d.children(self.render_update_pill(cx))
+            })
             .child(alt_pill)
             .child(
                 pill()
                     .child(icon("down", 13., p.down))
                     .child(fmt::speed(g.download_speed, false))
-                    .child(div().text_color(p.ink_faint).child(format!("· {}", fmt::bytes(g.downloaded as f64, false)))),
+                    .child(
+                        div()
+                            .text_color(p.ink_faint)
+                            .child(format!("· {}", fmt::bytes(g.downloaded as f64, false))),
+                    ),
             )
             .child(
                 pill()
                     .child(icon("up", 13., p.up))
                     .child(fmt::speed(g.upload_speed, false))
-                    .child(div().text_color(p.ink_faint).child(format!("· {}", fmt::bytes(g.uploaded as f64, false)))),
+                    .child(
+                        div()
+                            .text_color(p.ink_faint)
+                            .child(format!("· {}", fmt::bytes(g.uploaded as f64, false))),
+                    ),
             )
             .when(!cfg!(target_os = "macos"), |d| d.child(brand))
     }
@@ -96,9 +137,15 @@ impl Workspace {
         let next = self.update.as_ref().and_then(|u| {
             let v = u.version.clone().unwrap_or_default();
             match u.state {
-                UpdateState::Available | UpdateState::Staging => Some((format!("→ {v}"), "download")),
+                UpdateState::Available | UpdateState::Staging => {
+                    Some((format!("→ {v}"), "download"))
+                }
                 UpdateState::Downloading => {
-                    let pct = if u.size > 0 { (u.received as f64 / u.size as f64 * 100.0).round() as u64 } else { 0 };
+                    let pct = if u.size > 0 {
+                        (u.received as f64 / u.size as f64 * 100.0).round() as u64
+                    } else {
+                        0
+                    };
                     Some((format!("→ {v} · {pct}%"), "download"))
                 }
                 UpdateState::Ready => Some((format!("→ {v} · restart to update"), "restart")),
@@ -106,13 +153,19 @@ impl Workspace {
             }
         });
         let open_menu = |id: &'static str, cx: &mut Context<Self>| {
-            div().id(id).flex().items_center().h(px(22.)).rounded(px(5.)).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.show_title_menu(ev.position, window, cx);
-                }),
-            )
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .h(px(22.))
+                .rounded(px(5.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.show_title_menu(ev.position, window, cx);
+                    }),
+                )
         };
         let name = open_menu("title-brand", cx)
             .debug_selector(|| "title-brand".into())
@@ -120,8 +173,18 @@ impl Workspace {
             .px(px(8.))
             .hover(move |s| s.bg(hover))
             .child(crate::icons::bold_icon("logo", 15., p.accent_hover))
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.ink).child("ztorrent"))
-            .child(div().text_color(p.ink_faint).font_features(tabular()).child(version.clone()));
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.ink)
+                    .child("ztorrent"),
+            )
+            .child(
+                div()
+                    .text_color(p.ink_faint)
+                    .font_features(tabular())
+                    .child(version.clone()),
+            );
         // The update hangs off the right of the version, outside the centred
         // name, so the title does not shift when one turns up.
         let update = next.map(|(text, ic)| {
@@ -147,15 +210,26 @@ impl Workspace {
             .bg(p.chrome)
             .text_size(TEXT_META)
             .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                if ev.click_count >= 2 { window.titlebar_double_click() } else { window.start_window_move() }
+                if ev.click_count >= 2 {
+                    window.titlebar_double_click()
+                } else {
+                    window.start_window_move()
+                }
             })
             .child(div().relative().child(name).children(update))
     }
 
     /// What the title offers: the update when there is one, a check for one,
     /// this version's notes, the download folder and the settings.
-    pub(crate) fn show_title_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::actions::{CheckForUpdates, InstallUpdate, OpenDownloadFolder, Preferences, WhatsNew};
+    pub(crate) fn show_title_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::actions::{
+            CheckForUpdates, InstallUpdate, OpenDownloadFolder, Preferences, WhatsNew,
+        };
         use gpui_component::native_menu::NativeMenu;
         use ztorrent_core::update::UpdateState;
         let mut menu = NativeMenu::new();
@@ -171,7 +245,10 @@ impl Workspace {
             }
         }
         menu.menu("Check for Updates…", Box::new(CheckForUpdates))
-            .menu(format!("What's New in {}", self.version), Box::new(WhatsNew))
+            .menu(
+                format!("What's New in {}", self.version),
+                Box::new(WhatsNew),
+            )
             .separator()
             .menu("Open Download Folder", Box::new(OpenDownloadFolder))
             .menu("Settings…", Box::new(Preferences))
@@ -185,22 +262,34 @@ impl Workspace {
         let version = u.version.clone().unwrap_or_default();
         // (text, clickable, ready, busy)
         let (text, act, ready, busy) = match u.state {
-            UpdateState::Checking if u.manual => ("Checking for updates…".to_string(), false, false, true),
+            UpdateState::Checking if u.manual => {
+                ("Checking for updates…".to_string(), false, false, true)
+            }
             UpdateState::Available => (format!("Update available · {version}"), true, false, false),
             UpdateState::Downloading => {
-                let pct = if u.size > 0 { (u.received as f64 / u.size as f64 * 100.0).round() as u64 } else { 0 };
+                let pct = if u.size > 0 {
+                    (u.received as f64 / u.size as f64 * 100.0).round() as u64
+                } else {
+                    0
+                };
                 (format!("Downloading update · {pct}%"), false, false, true)
             }
             UpdateState::Staging => ("Preparing update…".to_string(), false, false, true),
             UpdateState::Ready => (format!("Restart to update · {version}"), true, true, false),
             // A download that died is the one failure that left something half-done.
-            UpdateState::Error if u.error_from == Some(UpdateStep::Download) => ("Update download failed".to_string(), true, false, false),
+            UpdateState::Error if u.error_from == Some(UpdateStep::Download) => {
+                ("Update download failed".to_string(), true, false, false)
+            }
             _ => return None,
         };
         // An update on offer or waiting for a restart wears the accent, so it
         // catches the eye in the title.
         let offer = ready || matches!(u.state, UpdateState::Available);
-        let (bg, fg) = if offer { (p.accent_soft, p.accent) } else { (gpui::transparent_black(), p.ink_dim) };
+        let (bg, fg) = if offer {
+            (p.accent_soft, p.accent)
+        } else {
+            (gpui::transparent_black(), p.ink_dim)
+        };
         let hover = p.hover;
         let pill = div()
             .id("sb-update")
@@ -214,7 +303,11 @@ impl Workspace {
             .bg(bg)
             .text_color(fg)
             .when(offer, |d| d.font_weight(FontWeight::MEDIUM))
-            .child(div().when(busy, |d| d.opacity(0.6)).child(icon(if ready { "restart" } else { "download" }, 13., fg)))
+            .child(div().when(busy, |d| d.opacity(0.6)).child(icon(
+                if ready { "restart" } else { "download" },
+                13.,
+                fg,
+            )))
             .child(text)
             .when(act, |d| {
                 d.cursor_pointer()

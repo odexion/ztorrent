@@ -2,8 +2,8 @@
 //! harness with a stand-in engine: actions, keys, confirmations, sheets and the
 //! commands each one sends.
 
-use crate::actions::*;
 use crate::actions::k;
+use crate::actions::*;
 use crate::bridge::{Bridge, Updates};
 use crate::workspace::Workspace;
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -40,11 +40,23 @@ fn row(id: &str, name: &str, state: State, done: f64) -> Row {
 }
 
 fn rows() -> Vec<Row> {
-    vec![row("a", "Alpha", State::Paused, 0.2), row("b", "Beta", State::Downloading, 0.5), row("c", "Gamma", State::Seeding, 1.0)]
+    vec![
+        row("a", "Alpha", State::Paused, 0.2),
+        row("b", "Beta", State::Downloading, 0.5),
+        row("c", "Gamma", State::Seeding, 1.0),
+    ]
 }
 
 fn boot() -> Bootstrap {
-    Bootstrap { settings: Settings { download_path: "/downloads".into(), ..Default::default() }, labels: vec!["movie".into()], rows: rows(), ..Default::default() }
+    Bootstrap {
+        settings: Settings {
+            download_path: "/downloads".into(),
+            ..Default::default()
+        },
+        labels: vec!["movie".into()],
+        rows: rows(),
+        ..Default::default()
+    }
 }
 
 fn harness(cx: &mut TestAppContext, boot: Bootstrap) -> Harness {
@@ -61,7 +73,10 @@ fn harness(cx: &mut TestAppContext, boot: Bootstrap) -> Harness {
         crate::actions::bind_keys(cx);
         cx.set_global(Bridge(ctx));
         cx.set_global(Updates(utx));
-        cx.set_global(crate::dialogs::Library { settings: settings.clone(), labels });
+        cx.set_global(crate::dialogs::Library {
+            settings: settings.clone(),
+            labels,
+        });
         crate::apply_theme(&settings, cx);
     });
     let slot = Rc::new(RefCell::new(None));
@@ -72,7 +87,15 @@ fn harness(cx: &mut TestAppContext, boot: Bootstrap) -> Harness {
         Root::new(ws, window, cx)
     });
     let ws = slot.borrow_mut().take().expect("workspace built");
-    let mut h = Harness { cx: VisualTestContext::from_window(window.into(), cx), ws, commands: crx, updates: urx, events: etx, update_events: uetx, opens: otx };
+    let mut h = Harness {
+        cx: VisualTestContext::from_window(window.into(), cx),
+        ws,
+        commands: crx,
+        updates: urx,
+        events: etx,
+        update_events: uetx,
+        opens: otx,
+    };
     h.settle();
     h
 }
@@ -90,7 +113,13 @@ impl Harness {
     }
 
     fn tick(&mut self, rows: Vec<Row>) {
-        self.events.send(Event::Tick { rows, globals: Globals::default(), details: None }).unwrap();
+        self.events
+            .send(Event::Tick {
+                rows,
+                globals: Globals::default(),
+                details: None,
+            })
+            .unwrap();
         self.settle();
     }
 
@@ -115,7 +144,9 @@ impl Harness {
 
     /// Confirms the open sheet the way a keyboard user does.
     fn enter(&mut self) {
-        self.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         self.settle();
         self.cx.simulate_keystrokes("enter");
         self.settle();
@@ -125,10 +156,15 @@ impl Harness {
     /// dialog's opening animation runs on real time, not the test clock, and a
     /// click while it runs lands where the sheet has not arrived yet.
     fn click(&mut self, selector: &'static str) {
-        self.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         std::thread::sleep(std::time::Duration::from_millis(400));
         self.settle();
-        let bounds = self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("nothing on screen tagged {selector:?}"));
+        let bounds = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing on screen tagged {selector:?}"));
         self.cx.simulate_click(bounds.center(), Modifiers::none());
         self.settle();
     }
@@ -148,37 +184,78 @@ fn ids(cmd: &Command) -> Option<(&'static str, Vec<String>)> {
 fn actions_act_on_the_selection(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
-    assert_eq!(h.selection(), vec!["a"], "the first row is selected when rows first arrive");
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Details(Some(id)) if id == "a")) || true);
+    assert_eq!(
+        h.selection(),
+        vec!["a"],
+        "the first row is selected when rows first arrive"
+    );
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::Details(Some(id)) if id == "a"))
+            || true
+    );
 
     h.act(SelectDown);
     assert_eq!(h.selection(), vec!["b"]);
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Details(Some(id)) if id == "b")), "details follow the selection");
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::Details(Some(id)) if id == "b")),
+        "details follow the selection"
+    );
     h.act(ExtendDown);
     let sel = h.selection();
-    assert!(sel.contains(&"b".to_string()) && sel.contains(&"c".to_string()), "{sel:?}");
+    assert!(
+        sel.contains(&"b".to_string()) && sel.contains(&"c".to_string()),
+        "{sel:?}"
+    );
 
-    for (action, name) in [(Box::new(Start) as Box<dyn gpui::Action>, "start"), (Box::new(Pause), "pause"), (Box::new(Stop), "stop"), (Box::new(Recheck), "recheck")] {
+    for (action, name) in [
+        (Box::new(Start) as Box<dyn gpui::Action>, "start"),
+        (Box::new(Pause), "pause"),
+        (Box::new(Stop), "stop"),
+        (Box::new(Recheck), "recheck"),
+    ] {
         h.cx.update(|window, cx| window.dispatch_action(action, cx));
         let sent = h.sent();
-        let hit = sent.iter().filter_map(ids).find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name} not sent"));
+        let hit = sent
+            .iter()
+            .filter_map(ids)
+            .find(|(n, _)| *n == name)
+            .unwrap_or_else(|| panic!("{name} not sent"));
         assert_eq!(hit.1.len(), 2, "{name} acts on both selected rows");
     }
 
     // Single-selection commands do nothing with two selected, and act with one.
     h.act(QueueUp);
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::MoveQueue { .. })));
+    assert!(
+        !h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::MoveQueue { .. }))
+    );
     h.act(SelectUp);
     h.act(QueueDown);
-    assert!(h.sent().iter().any(|c| matches!(c, Command::MoveQueue { delta: 1, .. })));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::MoveQueue { delta: 1, .. }))
+    );
     h.act(Reannounce);
     assert!(h.sent().iter().any(|c| matches!(c, Command::Reannounce(_))));
     h.act(ToggleSequential);
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetSequential { on: true, .. })));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetSequential { on: true, .. }))
+    );
 
     h.act(CopyMagnet);
     let first = h.selection()[0].clone();
-    assert_eq!(h.cx.read_from_clipboard().and_then(|c| c.text()), Some(format!("magnet:?xt=urn:btih:{first}")));
+    assert_eq!(
+        h.cx.read_from_clipboard().and_then(|c| c.text()),
+        Some(format!("magnet:?xt=urn:btih:{first}"))
+    );
 
     h.act(SelectAll);
     assert_eq!(h.selection().len(), 3);
@@ -187,11 +264,19 @@ fn actions_act_on_the_selection(cx: &mut TestAppContext) {
     assert!(h.sent().iter().any(|c| matches!(c, Command::Details(None))));
 
     h.act(ToggleAltSpeed);
-    assert!(h.sent().iter().any(|c| matches!(c, Command::ToggleAltSpeed)));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::ToggleAltSpeed))
+    );
     h.act(ThemeDark);
     assert!(h.sent().iter().any(|c| matches!(c, Command::SetSettings(p) if p.get("theme").and_then(|v| v.as_str()) == Some("graphite"))));
-    h.act(ToggleColumn { key: "label".into() });
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetColumns(cols) if cols.order.contains(&"label".to_string()))));
+    h.act(ToggleColumn {
+        key: "label".into(),
+    });
+    assert!(h.sent().iter().any(
+        |c| matches!(c, Command::SetColumns(cols) if cols.order.contains(&"label".to_string()))
+    ));
 }
 
 #[gpui::test]
@@ -199,10 +284,18 @@ fn toggle_pause_starts_paused_and_pauses_running(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
     h.act(TogglePause); // a is paused
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Start(v) if v == &vec!["a".to_string()])));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::Start(v) if v == &vec!["a".to_string()]))
+    );
     h.act(SelectDown); // b is downloading
     h.act(TogglePause);
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Pause(v) if v == &vec!["b".to_string()])));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::Pause(v) if v == &vec!["b".to_string()]))
+    );
 }
 
 #[gpui::test]
@@ -213,13 +306,27 @@ fn keyboard_shortcuts(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.selection(), vec!["b"]);
     h.cx.simulate_keystrokes(&k("mod-r"));
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Start(_))), "cmd-r starts");
+    assert!(
+        h.sent().iter().any(|c| matches!(c, Command::Start(_))),
+        "cmd-r starts"
+    );
     h.cx.simulate_keystrokes("space");
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Pause(_))), "space pauses a running torrent");
+    assert!(
+        h.sent().iter().any(|c| matches!(c, Command::Pause(_))),
+        "space pauses a running torrent"
+    );
     h.cx.simulate_keystrokes(&k("mod-shift-l"));
-    assert!(h.sent().iter().any(|c| matches!(c, Command::ToggleAltSpeed)));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::ToggleAltSpeed))
+    );
     h.cx.simulate_keystrokes(&k("mod-l"));
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetSettings(p) if p.contains_key("theme"))));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetSettings(p) if p.contains_key("theme")))
+    );
     h.cx.simulate_keystrokes(&k("mod-a"));
     h.settle();
     assert_eq!(h.selection().len(), 3);
@@ -241,7 +348,10 @@ fn remove_asks_first_and_cancel_does_nothing(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.cx.has_pending_prompt(), "remove with data asks too");
     h.cx.simulate_prompt_answer("Cancel");
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::Remove { .. })), "cancel sends nothing");
+    assert!(
+        !h.sent().iter().any(|c| matches!(c, Command::Remove { .. })),
+        "cancel sends nothing"
+    );
 
     let mut s = boot().settings;
     s.confirm_on_delete = false;
@@ -249,23 +359,53 @@ fn remove_asks_first_and_cancel_does_nothing(cx: &mut TestAppContext) {
     h.settle();
     h.act(RemoveData);
     assert!(!h.cx.has_pending_prompt());
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Remove { delete_data: true, .. })), "no confirmation when turned off");
+    assert!(
+        h.sent().iter().any(|c| matches!(
+            c,
+            Command::Remove {
+                delete_data: true,
+                ..
+            }
+        )),
+        "no confirmation when turned off"
+    );
 }
 
 #[gpui::test]
 fn engine_events_update_the_window(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
-    h.events.send(Event::LibraryChanged { labels: vec!["movie".into(), "tv".into()], label_styles: Default::default() }).unwrap();
-    h.events.send(Event::Log(LogLine { time: 0, message: "hello".into(), level: LogLevel::Info })).unwrap();
+    h.events
+        .send(Event::LibraryChanged {
+            labels: vec!["movie".into(), "tv".into()],
+            label_styles: Default::default(),
+        })
+        .unwrap();
+    h.events
+        .send(Event::Log(LogLine {
+            time: 0,
+            message: "hello".into(),
+            level: LogLevel::Info,
+        }))
+        .unwrap();
     let mut s = boot().settings;
     s.alt_speed_enabled = true;
     h.events.send(Event::SettingsChanged(s)).unwrap();
     h.settle();
-    let (labels, log, alt) = h.with_state(|st| (st.labels.clone(), st.log.len(), st.settings.alt_speed_enabled));
+    let (labels, log, alt) = h.with_state(|st| {
+        (
+            st.labels.clone(),
+            st.log.len(),
+            st.settings.alt_speed_enabled,
+        )
+    });
     assert_eq!(labels, vec!["movie", "tv"]);
     assert_eq!(log, 1);
     assert!(alt);
-    let lib_alt = h.cx.update(|_, cx| cx.global::<crate::dialogs::Library>().settings.alt_speed_enabled);
+    let lib_alt = h.cx.update(|_, cx| {
+        cx.global::<crate::dialogs::Library>()
+            .settings
+            .alt_speed_enabled
+    });
     assert!(lib_alt, "the sheets see the same settings");
 
     // A torrent that goes away takes its selection with it.
@@ -280,8 +420,18 @@ fn info() -> InspectInfo {
         info_hash: "ab".repeat(20),
         length: 3000,
         files: vec![
-            InspectFile { index: 0, name: "one".into(), path: "Sample/one".into(), length: 1000 },
-            InspectFile { index: 1, name: "two".into(), path: "Sample/two".into(), length: 2000 },
+            InspectFile {
+                index: 0,
+                name: "one".into(),
+                path: "Sample/one".into(),
+                length: 1000,
+            },
+            InspectFile {
+                index: 1,
+                name: "two".into(),
+                path: "Sample/two".into(),
+                length: 2000,
+            },
         ],
         ..Default::default()
     }
@@ -298,15 +448,25 @@ fn the_add_sheet_inspects_adds_and_remembers_the_folder(cx: &mut TestAppContext)
             inspect = Some(reply);
         }
     }
-    inspect.expect("the sheet inspects the torrent first").send(Ok(info())).unwrap();
+    inspect
+        .expect("the sheet inspects the torrent first")
+        .send(Ok(info()))
+        .unwrap();
     h.settle();
-    assert!(h.dialog_open(), "the Add sheet opens with the torrent's contents");
+    assert!(
+        h.dialog_open(),
+        "the Add sheet opens with the torrent's contents"
+    );
 
     h.enter();
     let mut add = None;
     for c in h.sent() {
         if let Command::Add { options, reply, .. } = c {
-            assert_eq!(options.save_path.as_deref(), Some("/downloads"), "offers the default folder");
+            assert_eq!(
+                options.save_path.as_deref(),
+                Some("/downloads"),
+                "offers the default folder"
+            );
             assert_eq!(options.priorities.len(), 2);
             assert_eq!(options.wanted, Some(vec![0, 1]));
             assert!(!options.paused, "Start torrent is ticked by default");
@@ -314,12 +474,24 @@ fn the_add_sheet_inspects_adds_and_remembers_the_folder(cx: &mut TestAppContext)
         }
     }
     // A duplicate keeps the sheet open to say so.
-    add.expect("OK adds").send(Ok(AddOutcome::Duplicate("x".into()))).unwrap();
+    add.expect("OK adds")
+        .send(Ok(AddOutcome::Duplicate("x".into())))
+        .unwrap();
     h.settle();
     assert!(h.dialog_open(), "a duplicate is reported in the sheet");
 
     h.enter();
-    let reply = h.sent().into_iter().find_map(|c| if let Command::Add { reply, .. } = c { reply } else { None }).expect("OK again");
+    let reply = h
+        .sent()
+        .into_iter()
+        .find_map(|c| {
+            if let Command::Add { reply, .. } = c {
+                reply
+            } else {
+                None
+            }
+        })
+        .expect("OK again");
     reply.send(Ok(AddOutcome::Added("new".into()))).unwrap();
     h.settle();
     assert!(!h.dialog_open(), "added: the sheet closes");
@@ -330,7 +502,17 @@ fn the_add_sheet_inspects_adds_and_remembers_the_folder(cx: &mut TestAppContext)
 fn an_unreadable_torrent_says_so(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.opens.send("magnet:?xt=urn:btih:zz".into()).unwrap();
-    let reply = h.sent().into_iter().find_map(|c| if let Command::Inspect { reply, .. } = c { Some(reply) } else { None }).unwrap();
+    let reply = h
+        .sent()
+        .into_iter()
+        .find_map(|c| {
+            if let Command::Inspect { reply, .. } = c {
+                Some(reply)
+            } else {
+                None
+            }
+        })
+        .unwrap();
     reply.send(Err("bad".into())).unwrap();
     h.settle();
     assert!(h.dialog_open());
@@ -344,7 +526,8 @@ fn new_label_prompt_sets_the_label(cx: &mut TestAppContext) {
     h.tick(rows());
     h.act(NewLabel);
     assert!(h.dialog_open());
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.settle();
     h.cx.simulate_input("tv");
     h.enter();
@@ -359,20 +542,45 @@ fn label_menu_items_toggle(cx: &mut TestAppContext) {
     rs[0].labels = vec!["movie".into()];
     h.tick(rs);
     let a = vec!["a".to_string()];
-    h.act(SetLabel { label: "movie".into() });
-    assert!(h.sent().iter().any(|c| matches!(c, Command::UnsetLabel { label, ids } if label == "movie" && ids == &a)), "a label it has comes off");
+    h.act(SetLabel {
+        label: "movie".into(),
+    });
+    assert!(
+        h.sent().iter().any(
+            |c| matches!(c, Command::UnsetLabel { label, ids } if label == "movie" && ids == &a)
+        ),
+        "a label it has comes off"
+    );
     h.act(SetLabel { label: "tv".into() });
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetLabel { label, ids } if label == "tv" && ids == &a)), "a new one is added");
-    h.act(SetLabel { label: String::new() });
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetLabel { label, ids } if label.is_empty() && ids == &a)), "empty clears them all");
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetLabel { label, ids } if label == "tv" && ids == &a)),
+        "a new one is added"
+    );
+    h.act(SetLabel {
+        label: String::new(),
+    });
+    assert!(
+        h.sent().iter().any(
+            |c| matches!(c, Command::SetLabel { label, ids } if label.is_empty() && ids == &a)
+        ),
+        "empty clears them all"
+    );
 }
 
 #[gpui::test]
 fn deleting_an_unused_label_needs_no_question(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
-    h.act(DeleteLabel { name: "movie".into() });
-    assert!(h.sent().iter().any(|c| matches!(c, Command::DeleteLabel { name } if name == "movie")));
+    h.act(DeleteLabel {
+        name: "movie".into(),
+    });
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::DeleteLabel { name } if name == "movie"))
+    );
 }
 
 #[gpui::test]
@@ -381,8 +589,15 @@ fn deleting_a_used_label_asks_first(cx: &mut TestAppContext) {
     let mut rs = rows();
     rs[1].labels = vec!["movie".into()];
     h.tick(rs);
-    h.act(DeleteLabel { name: "movie".into() });
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::DeleteLabel { .. })), "waits for the answer");
+    h.act(DeleteLabel {
+        name: "movie".into(),
+    });
+    assert!(
+        !h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::DeleteLabel { .. })),
+        "waits for the answer"
+    );
 }
 
 #[gpui::test]
@@ -390,8 +605,17 @@ fn a_deleted_label_stops_being_the_sidebar_choice(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
     let ws = h.ws.clone();
-    h.cx.update(|_, cx| ws.update(cx, |w, _| w.state.category = Category::Label("movie".into())));
-    h.events.send(Event::LibraryChanged { labels: vec![], label_styles: Default::default() }).unwrap();
+    h.cx.update(|_, cx| {
+        ws.update(cx, |w, _| {
+            w.state.category = Category::Label("movie".into())
+        })
+    });
+    h.events
+        .send(Event::LibraryChanged {
+            labels: vec![],
+            label_styles: Default::default(),
+        })
+        .unwrap();
     h.settle();
     assert_eq!(h.with_state(|st| st.category.clone()), Category::All);
 }
@@ -401,7 +625,8 @@ fn new_label_can_choose_a_colour_and_symbol(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.tick(rows());
     h.act(NewLabel);
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.settle();
     h.cx.simulate_input("shows");
     h.click("color-ink");
@@ -409,20 +634,32 @@ fn new_label_can_choose_a_colour_and_symbol(cx: &mut TestAppContext) {
     h.click("new-label-ok");
     let sent = h.sent();
     assert!(sent.iter().any(|c| matches!(c, Command::SetLabelStyle { name, style: Some(s) } if name == "shows" && s.symbol == "tv" && s.color == "ink")));
-    assert!(sent.iter().any(|c| matches!(c, Command::SetLabel { label, .. } if label == "shows")));
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, Command::SetLabel { label, .. } if label == "shows"))
+    );
     assert!(!h.dialog_open());
 }
 
 /// With nothing selected, New Label still creates the label.
 #[gpui::test]
 fn new_label_without_a_selection_creates_it(cx: &mut TestAppContext) {
-    let mut h = harness(cx, Bootstrap { rows: vec![], ..boot() });
+    let mut h = harness(
+        cx,
+        Bootstrap {
+            rows: vec![],
+            ..boot()
+        },
+    );
     h.act(NewLabel);
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.settle();
     h.cx.simulate_input("later");
     h.click("new-label-ok");
-    assert!(h.sent().iter().any(|c| matches!(c, Command::SetLabel { label, ids } if label == "later" && ids.is_empty())));
+    assert!(h.sent().iter().any(
+        |c| matches!(c, Command::SetLabel { label, ids } if label == "later" && ids.is_empty())
+    ));
     assert!(!h.dialog_open());
 }
 
@@ -435,8 +672,23 @@ fn add_from_url_turns_an_info_hash_into_a_magnet(cx: &mut TestAppContext) {
     assert!(h.dialog_open(), "an empty link stays open with an error");
     h.cx.simulate_input("ABCDEF0123456789ABCDEF0123456789ABCDEF01");
     h.click("url-ok");
-    let source = h.sent().into_iter().find_map(|c| if let Command::Inspect { source, .. } = c { Some(source) } else { None }).expect("continues to the Add sheet");
-    assert_eq!(source, TorrentSource::Magnet("magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01".into()));
+    let source = h
+        .sent()
+        .into_iter()
+        .find_map(|c| {
+            if let Command::Inspect { source, .. } = c {
+                Some(source)
+            } else {
+                None
+            }
+        })
+        .expect("continues to the Add sheet");
+    assert_eq!(
+        source,
+        TorrentSource::Magnet(
+            "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01".into()
+        )
+    );
 }
 
 #[gpui::test]
@@ -444,15 +696,32 @@ fn preferences_apply_sends_only_what_changed(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.act(Preferences);
     assert!(h.dialog_open());
-    if let Some(Command::Interfaces(reply)) = h.sent().into_iter().find(|c| matches!(c, Command::Interfaces(_))) {
-        let _ = reply.send(vec![NetInterface { name: "en0".into(), address: "192.168.1.2".into() }]);
+    if let Some(Command::Interfaces(reply)) = h
+        .sent()
+        .into_iter()
+        .find(|c| matches!(c, Command::Interfaces(_)))
+    {
+        let _ = reply.send(vec![NetInterface {
+            name: "en0".into(),
+            address: "192.168.1.2".into(),
+        }]);
     }
     h.click("nav-Bandwidth");
     h.click("field-maxDownloadRate");
     h.cx.simulate_keystrokes(&k("mod-a"));
     h.cx.simulate_input("750");
     h.click("prefs-apply");
-    let patch = h.sent().into_iter().find_map(|c| if let Command::SetSettings(p) = c { Some(p) } else { None }).expect("Apply saves");
+    let patch = h
+        .sent()
+        .into_iter()
+        .find_map(|c| {
+            if let Command::SetSettings(p) = c {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .expect("Apply saves");
     assert_eq!(patch["maxDownloadRate"], 750);
     assert_eq!(patch.len(), 1, "only what was changed: {patch:?}");
     assert!(!h.dialog_open());
@@ -464,7 +733,11 @@ fn preferences_apply_with_nothing_changed_saves_nothing(cx: &mut TestAppContext)
     h.act(Preferences);
     h.sent();
     h.click("prefs-apply");
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::SetSettings(_))));
+    assert!(
+        !h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetSettings(_)))
+    );
     assert!(!h.dialog_open());
 }
 
@@ -478,11 +751,26 @@ fn preferences_apply_keeps_settings_changed_under_the_sheet(cx: &mut TestAppCont
     h.act(ToggleTheme);
     let sent = h.sent();
     assert!(sent.iter().any(|c| matches!(c, Command::ToggleAltSpeed)));
-    assert!(sent.iter().any(|c| matches!(c, Command::SetSettings(p) if p["theme"] == "graphite")));
-    h.events.send(Event::SettingsChanged(Settings { download_path: "/downloads".into(), theme: "graphite".into(), alt_speed_enabled: true, ..Default::default() })).unwrap();
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, Command::SetSettings(p) if p["theme"] == "graphite"))
+    );
+    h.events
+        .send(Event::SettingsChanged(Settings {
+            download_path: "/downloads".into(),
+            theme: "graphite".into(),
+            alt_speed_enabled: true,
+            ..Default::default()
+        }))
+        .unwrap();
     h.settle();
     h.click("prefs-apply");
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::SetSettings(_))), "nothing changed in the sheet");
+    assert!(
+        !h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetSettings(_))),
+        "nothing changed in the sheet"
+    );
 }
 
 #[gpui::test]
@@ -491,10 +779,17 @@ fn preferences_cancel_restores_the_saved_theme(cx: &mut TestAppContext) {
     let dark = |h: &mut Harness| h.cx.update(|_, cx| cx.global::<crate::theme::Theme>().dark);
     h.act(Preferences);
     h.act(ToggleTheme);
-    h.events.send(Event::SettingsChanged(Settings { download_path: "/downloads".into(), theme: "graphite".into(), ..Default::default() })).unwrap();
+    h.events
+        .send(Event::SettingsChanged(Settings {
+            download_path: "/downloads".into(),
+            theme: "graphite".into(),
+            ..Default::default()
+        }))
+        .unwrap();
     h.settle();
     assert!(dark(&mut h));
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.cx.simulate_keystrokes("escape");
     h.settle();
     assert!(!h.dialog_open());
@@ -515,9 +810,12 @@ fn sheet_commands_do_not_stack_sheets(cx: &mut TestAppContext) {
     h.act(Properties);
     h.act(NewLabel);
     h.act(CustomizeFirstLabel);
-    h.act(CustomizeLabel { name: "movie".into() });
+    h.act(CustomizeLabel {
+        name: "movie".into(),
+    });
     assert!(h.dialog_open());
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.cx.simulate_keystrokes("escape");
     h.settle();
     assert!(!h.dialog_open(), "one Escape closes the only sheet");
@@ -535,7 +833,9 @@ fn preferences_theme_dropdown_previews_and_applies(cx: &mut TestAppContext) {
     assert!(!dark(&mut h));
     h.act(Preferences);
     h.click("nav-Appearance");
-    let bounds = h.cx.debug_bounds("dd-theme").expect("the theme dropdown is on the page");
+    let bounds =
+        h.cx.debug_bounds("dd-theme")
+            .expect("the theme dropdown is on the page");
     h.cx.simulate_mouse_down(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
     // Choosing Dark. A native menu (macOS, Windows) dispatches the choice from
@@ -544,7 +844,13 @@ fn preferences_theme_dropdown_previews_and_applies(cx: &mut TestAppContext) {
     // Dark, choose -- and dispatches to whatever held the focus when it opened.
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         h.cx.update(|window, cx| {
-            window.dispatch_action(Box::new(crate::dialogs::PickOption { field: "theme".into(), value: "graphite".into() }), cx)
+            window.dispatch_action(
+                Box::new(crate::dialogs::PickOption {
+                    field: "theme".into(),
+                    value: "graphite".into(),
+                }),
+                cx,
+            )
         });
     } else {
         h.cx.simulate_keystrokes("down down enter");
@@ -557,10 +863,23 @@ fn preferences_theme_dropdown_previews_and_applies(cx: &mut TestAppContext) {
     let ws = h.ws.clone();
     h.cx.update(|_, cx| ws.update(cx, |ws, cx| ws.appearance_changed(cx)));
     h.settle();
-    assert!(dark(&mut h), "an appearance change keeps the previewed theme");
+    assert!(
+        dark(&mut h),
+        "an appearance change keeps the previewed theme"
+    );
 
     h.click("prefs-apply");
-    let patch = h.sent().into_iter().find_map(|c| if let Command::SetSettings(p) = c { Some(p) } else { None }).expect("Apply saves");
+    let patch = h
+        .sent()
+        .into_iter()
+        .find_map(|c| {
+            if let Command::SetSettings(p) = c {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .expect("Apply saves");
     assert_eq!(patch["theme"], "graphite");
 }
 
@@ -580,10 +899,20 @@ fn customize_label_properties_and_create(cx: &mut TestAppContext) {
     assert!(!h.dialog_open());
 
     h.act(CreateTorrent);
-    assert!(h.dialog_open(), "menu commands still reach the window after a sheet closes");
+    assert!(
+        h.dialog_open(),
+        "menu commands still reach the window after a sheet closes"
+    );
     h.enter();
-    assert!(h.dialog_open(), "no source chosen: the sheet stays with an error");
-    assert!(!h.sent().iter().any(|c| matches!(c, Command::CreateTorrent { .. })));
+    assert!(
+        h.dialog_open(),
+        "no source chosen: the sheet stays with an error"
+    );
+    assert!(
+        !h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::CreateTorrent { .. }))
+    );
 }
 
 #[gpui::test]
@@ -591,13 +920,39 @@ fn updates_check_and_restart(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
     h.act(CheckForUpdates);
     h.settle();
-    let reply = h.updates.try_iter().find_map(|c| if let UpdateCommand::Check { manual: true, reply } = c { reply } else { None }).expect("a manual check");
-    reply.send(UpdateStatus { state: UpdateState::Idle, ..Default::default() }).unwrap();
+    let reply = h
+        .updates
+        .try_iter()
+        .find_map(|c| {
+            if let UpdateCommand::Check {
+                manual: true,
+                reply,
+            } = c
+            {
+                reply
+            } else {
+                None
+            }
+        })
+        .expect("a manual check");
+    reply
+        .send(UpdateStatus {
+            state: UpdateState::Idle,
+            ..Default::default()
+        })
+        .unwrap();
     h.settle();
     assert!(h.cx.has_pending_prompt(), "says it is up to date");
     h.cx.simulate_prompt_answer("OK");
 
-    h.update_events.send(UpdateStatus { state: UpdateState::Ready, version: Some("0.6.0".into()), installable: true, ..Default::default() }).unwrap();
+    h.update_events
+        .send(UpdateStatus {
+            state: UpdateState::Ready,
+            version: Some("0.6.0".into()),
+            installable: true,
+            ..Default::default()
+        })
+        .unwrap();
     h.settle();
     // On macOS the update sits in the title and its menu sends InstallUpdate;
     // elsewhere it is the status-bar pill.
@@ -609,36 +964,66 @@ fn updates_check_and_restart(cx: &mut TestAppContext) {
     assert!(h.cx.has_pending_prompt(), "restart asks first");
     h.cx.simulate_prompt_answer("Restart");
     h.settle();
-    assert!(h.updates.try_iter().any(|c| matches!(c, UpdateCommand::Apply(_))), "restart applies the update");
+    assert!(
+        h.updates
+            .try_iter()
+            .any(|c| matches!(c, UpdateCommand::Apply(_))),
+        "restart applies the update"
+    );
 }
-
-
 
 #[gpui::test]
 fn log_lines_from_startup_are_shown_once(cx: &mut TestAppContext) {
-    let started = LogLine { time: 5, message: "ztorrent started. Listening for peers.".into(), level: LogLevel::Info };
+    let started = LogLine {
+        time: 5,
+        message: "ztorrent started. Listening for peers.".into(),
+        level: LogLevel::Info,
+    };
     let mut b = boot();
     b.log = vec![started.clone()];
     let mut h = harness(cx, b);
     // The engine queued the same line as an event before the window subscribed.
     h.events.send(Event::Log(started.clone())).unwrap();
-    h.events.send(Event::Log(LogLine { time: 6, message: "Added \"x\".".into(), level: LogLevel::Info })).unwrap();
+    h.events
+        .send(Event::Log(LogLine {
+            time: 6,
+            message: "Added \"x\".".into(),
+            level: LogLevel::Info,
+        }))
+        .unwrap();
     h.events.send(Event::Log(started)).unwrap();
     h.settle();
     let lines = h.with_state(|s| s.log.iter().map(|l| l.message.clone()).collect::<Vec<_>>());
-    assert_eq!(lines, vec!["ztorrent started. Listening for peers.", "Added \"x\".", "ztorrent started. Listening for peers."], "the snapshot line once, a later repeat still shown");
+    assert_eq!(
+        lines,
+        vec![
+            "ztorrent started. Listening for peers.",
+            "Added \"x\".",
+            "ztorrent started. Listening for peers."
+        ],
+        "the snapshot line once, a later repeat still shown"
+    );
 }
 
 #[gpui::test]
 fn a_finished_download_notifies_through_the_system(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
-    h.events.send(Event::Complete { id: "b".into(), name: "Beta".into(), path: "/downloads/Beta".into() }).unwrap();
+    h.events
+        .send(Event::Complete {
+            id: "b".into(),
+            name: "Beta".into(),
+            path: "/downloads/Beta".into(),
+        })
+        .unwrap();
     h.settle();
     let shown = h.cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "one notification for one finished torrent");
     assert_eq!(shown[0].title, "Download complete");
     assert_eq!(shown[0].body, "Beta");
-    assert_eq!(shown[0].tag, "complete:b", "tagged by torrent, so a repeat replaces its own");
+    assert_eq!(
+        shown[0].tag, "complete:b",
+        "tagged by torrent, so a repeat replaces its own"
+    );
 }
 
 #[gpui::test]
@@ -646,9 +1031,18 @@ fn a_finished_download_stays_quiet_when_the_setting_is_off(cx: &mut TestAppConte
     let mut b = boot();
     b.settings.notify_on_complete = false;
     let mut h = harness(cx, b);
-    h.events.send(Event::Complete { id: "b".into(), name: "Beta".into(), path: "/downloads/Beta".into() }).unwrap();
+    h.events
+        .send(Event::Complete {
+            id: "b".into(),
+            name: "Beta".into(),
+            path: "/downloads/Beta".into(),
+        })
+        .unwrap();
     h.settle();
-    assert!(h.cx.shown_system_notifications().is_empty(), "nothing posted");
+    assert!(
+        h.cx.shown_system_notifications().is_empty(),
+        "nothing posted"
+    );
 }
 
 #[gpui::test]
@@ -663,11 +1057,19 @@ fn clicks_in_the_list_bar_keep_the_selection(cx: &mut TestAppContext) {
         gpui::Focusable::focus_handle(search.read(cx), cx).is_focused(window)
     });
     assert!(focused, "a click in the search box lets you type in it");
-    assert_eq!(h.selection(), ["a", "b", "c"], "and leaves the selection alone");
+    assert_eq!(
+        h.selection(),
+        ["a", "b", "c"],
+        "and leaves the selection alone"
+    );
 
     let desc = h.with_state(|st| st.sort_desc);
     h.click("sort-dir");
-    assert_eq!(h.with_state(|st| st.sort_desc), !desc, "the direction flips");
+    assert_eq!(
+        h.with_state(|st| st.sort_desc),
+        !desc,
+        "the direction flips"
+    );
     assert_eq!(h.selection(), ["a", "b", "c"], "without deselecting");
 }
 
@@ -676,13 +1078,27 @@ fn narrowing_the_list_drops_what_it_hides_from_the_selection(cx: &mut TestAppCon
     let mut h = harness(cx, boot());
     h.tick(rows());
     h.act(SelectAll);
-    h.act(crate::widgets::PickOption { field: "category".into(), value: "downloading".into() });
-    assert_eq!(h.selection(), ["b"], "hidden torrents are not removed along with the shown one");
+    h.act(crate::widgets::PickOption {
+        field: "category".into(),
+        value: "downloading".into(),
+    });
+    assert_eq!(
+        h.selection(),
+        ["b"],
+        "hidden torrents are not removed along with the shown one"
+    );
     h.act(Remove);
     h.cx.simulate_prompt_answer("Remove");
-    assert!(h.sent().iter().any(|c| matches!(c, Command::Remove { ids, .. } if ids == &vec!["b".to_string()])));
+    assert!(
+        h.sent()
+            .iter()
+            .any(|c| matches!(c, Command::Remove { ids, .. } if ids == &vec!["b".to_string()]))
+    );
 
-    h.act(crate::widgets::PickOption { field: "category".into(), value: String::new() });
+    h.act(crate::widgets::PickOption {
+        field: "category".into(),
+        value: String::new(),
+    });
     h.act(SelectAll);
     h.click("list-search");
     h.cx.simulate_input("gam");
@@ -693,32 +1109,61 @@ fn narrowing_the_list_drops_what_it_hides_from_the_selection(cx: &mut TestAppCon
 #[gpui::test]
 fn a_torrent_file_that_cannot_be_saved_says_why(cx: &mut TestAppContext) {
     let mut h = harness(cx, boot());
-    h.cx.update(|window, cx| crate::workspace::save_torrent_file("a".into(), "/nowhere/a.torrent".into(), window, cx));
+    h.cx.update(|window, cx| {
+        crate::workspace::save_torrent_file("a".into(), "/nowhere/a.torrent".into(), window, cx)
+    });
     h.settle();
-    let Some(Command::SaveTorrentFile { reply, .. }) = h.commands.try_iter().find(|c| matches!(c, Command::SaveTorrentFile { .. })) else {
+    let Some(Command::SaveTorrentFile { reply, .. }) = h
+        .commands
+        .try_iter()
+        .find(|c| matches!(c, Command::SaveTorrentFile { .. }))
+    else {
         panic!("asked the engine to save it")
     };
-    reply.send(Err("Torrent metadata is not available yet.".into())).unwrap();
+    reply
+        .send(Err("Torrent metadata is not available yet.".into()))
+        .unwrap();
     h.settle();
-    assert!(h.cx.has_pending_prompt(), "the failure is shown, not dropped");
+    assert!(
+        h.cx.has_pending_prompt(),
+        "the failure is shown, not dropped"
+    );
     h.cx.simulate_prompt_answer("OK");
 }
 
 #[gpui::test]
 fn a_favourite_runs_even_while_a_search_is_going(cx: &mut TestAppContext) {
     let mut b = boot();
-    b.settings.search_favorites = vec![ztorrent_core::settings::SearchFavorite { query: "Severance".into(), category: b.settings.search_category.clone() }];
+    b.settings.search_favorites = vec![ztorrent_core::settings::SearchFavorite {
+        query: "Severance".into(),
+        category: b.settings.search_category.clone(),
+    }];
     let mut h = harness(cx, b.clone());
     h.cx.update(|_, cx| cx.global_mut::<crate::dialogs::Library>().settings = b.settings.clone());
     h.act(SearchOnline);
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.settle();
     h.cx.simulate_input("alpha");
     h.cx.simulate_keystrokes("enter");
     h.settle();
     h.click("favorite-0");
-    let searches: Vec<String> = h.sent().into_iter().filter_map(|c| if let Command::Search { query, .. } = c { Some(query) } else { None }).collect();
-    assert_eq!(searches, ["alpha", "Severance"], "the favourite supersedes the search still running");
+    let searches: Vec<String> = h
+        .sent()
+        .into_iter()
+        .filter_map(|c| {
+            if let Command::Search { query, .. } = c {
+                Some(query)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        searches,
+        ["alpha", "Severance"],
+        "the favourite supersedes the search still running"
+    );
 }
 
 #[gpui::test]
@@ -728,18 +1173,54 @@ fn search_results_go_to_the_folder_shown_and_it_can_be_changed(cx: &mut TestAppC
     let mut h = harness(cx, b.clone());
     h.cx.update(|_, cx| cx.global_mut::<crate::dialogs::Library>().settings = b.settings.clone());
     h.act(SearchOnline);
-    h.cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     h.settle();
     h.cx.simulate_input("open movie");
     h.cx.simulate_keystrokes("enter");
     h.settle();
-    let Some(Command::Search { reply, .. }) = h.commands.try_iter().find(|c| matches!(c, Command::Search { .. })) else { panic!("searched") };
-    let hit = |n: &str| ztorrent_core::SearchResult { source: "archive".into(), title: n.into(), link: format!("magnet:?xt=urn:btih:{}", n.repeat(40)), size: 1, seeders: Some(1), leechers: None };
-    reply.send(ztorrent_core::SearchOutcome { results: vec![hit("a"), hit("b")], failures: vec![] }).unwrap();
+    let Some(Command::Search { reply, .. }) = h
+        .commands
+        .try_iter()
+        .find(|c| matches!(c, Command::Search { .. }))
+    else {
+        panic!("searched")
+    };
+    let hit = |n: &str| ztorrent_core::SearchResult {
+        source: "archive".into(),
+        title: n.into(),
+        link: format!("magnet:?xt=urn:btih:{}", n.repeat(40)),
+        size: 1,
+        seeders: Some(1),
+        leechers: None,
+    };
+    reply
+        .send(ztorrent_core::SearchOutcome {
+            results: vec![hit("a"), hit("b")],
+            failures: vec![],
+        })
+        .unwrap();
     h.settle();
     h.click("search-tick-all");
-    assert!(h.cx.debug_bounds("search-save-to").is_some(), "the folder is shown, with a way to change it");
+    assert!(
+        h.cx.debug_bounds("search-save-to").is_some(),
+        "the folder is shown, with a way to change it"
+    );
     h.click("add-selected");
-    let paths: Vec<Option<String>> = h.sent().into_iter().filter_map(|c| if let Command::Add { options, .. } = c { Some(options.save_path) } else { None }).collect();
-    assert_eq!(paths, [Some("/films".to_string()), Some("/films".to_string())], "both go where the bar said");
+    let paths: Vec<Option<String>> = h
+        .sent()
+        .into_iter()
+        .filter_map(|c| {
+            if let Command::Add { options, .. } = c {
+                Some(options.save_path)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        [Some("/films".to_string()), Some("/films".to_string())],
+        "both go where the bar said"
+    );
 }

@@ -9,7 +9,9 @@ pub fn set_badge(text: Option<&str>) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
     use objc2_foundation::NSString;
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let tile = NSApplication::sharedApplication(mtm).dockTile();
     let label = text.map(NSString::from_str);
     tile.setBadgeLabel(label.as_deref());
@@ -24,10 +26,20 @@ pub fn set_badge(_text: Option<&str>) {}
 #[cfg(target_os = "macos")]
 pub fn set_appearance(dark: bool) {
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+    };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     // SAFETY: the appearance names are constant NSStrings exported by AppKit.
-    let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
     let appearance = NSAppearance::appearanceNamed(name);
     NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
 }
@@ -105,14 +117,18 @@ mod handlers {
     }
 
     fn bundle_id(app: &NSURL) -> Option<String> {
-        NSBundle::bundleWithURL(app)?.bundleIdentifier().map(|s| s.to_string())
+        NSBundle::bundleWithURL(app)?
+            .bundleIdentifier()
+            .map(|s| s.to_string())
     }
 
     /// Which app opens .torrent files.
     fn torrent_handler(ws: &NSWorkspace) -> Option<String> {
         if ws.respondsToSelector(sel!(URLForApplicationToOpenContentType:)) {
             let ty = UTType::typeWithIdentifier(&NSString::from_str(TORRENT_TYPE))?;
-            return ws.URLForApplicationToOpenContentType(&ty).and_then(|u| bundle_id(&u));
+            return ws
+                .URLForApplicationToOpenContentType(&ty)
+                .and_then(|u| bundle_id(&u));
         }
         let f = ls_fn(c"LSCopyDefaultRoleHandlerForContentType")?;
         // SAFETY: LSCopyDefaultRoleHandlerForContentType(CFStringRef, LSRolesMask)
@@ -126,13 +142,18 @@ mod handlers {
 
     fn magnet_handler(ws: &NSWorkspace) -> Option<String> {
         let url = NSURL::URLWithString(&NSString::from_str("magnet:?xt=urn:btih:0"))?;
-        ws.URLForApplicationToOpenURL(&url).and_then(|u| bundle_id(&u))
+        ws.URLForApplicationToOpenURL(&url)
+            .and_then(|u| bundle_id(&u))
     }
 
     fn set_magnet_handler(ws: &NSWorkspace, app: &NSURL) {
         let scheme = NSString::from_str("magnet");
-        if ws.respondsToSelector(sel!(setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:)) {
-            ws.setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(app, &scheme, None);
+        if ws.respondsToSelector(
+            sel!(setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:),
+        ) {
+            ws.setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
+                app, &scheme, None,
+            );
         } else if let Some(f) = ls_fn(c"LSSetDefaultHandlerForURLScheme") {
             // SAFETY: LSSetDefaultHandlerForURLScheme(CFStringRef, CFStringRef) -> OSStatus.
             unsafe {
@@ -146,7 +167,10 @@ mod handlers {
         let bundle = NSBundle::mainBundle();
         // Only the installed app: a cargo-run build is a bare binary, and must
         // never register itself or take over magnet links.
-        if bundle.bundleIdentifier().is_none_or(|id| id.to_string() != BUNDLE_ID) {
+        if bundle
+            .bundleIdentifier()
+            .is_none_or(|id| id.to_string() != BUNDLE_ID)
+        {
             return;
         }
         let app = bundle.bundleURL();

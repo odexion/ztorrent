@@ -95,6 +95,9 @@ pub struct Settings {
     /// "classic" (light) or "graphite" (dark)
     #[serde(deserialize_with = "lenient::string")]
     pub theme: String,
+    /// One of the preset accent colours, by name ("indigo", "blue", ...).
+    #[serde(deserialize_with = "lenient::string")]
+    pub accent: String,
     #[serde(deserialize_with = "lenient::bool")]
     pub confirm_on_delete: bool,
     #[serde(deserialize_with = "lenient::bool")]
@@ -183,6 +186,7 @@ impl Default for Settings {
             seed_time_limit: 0,
             auto_update: true,
             theme: "classic".into(),
+            accent: "indigo".into(),
             confirm_on_delete: true,
             notify_on_complete: true,
             show_speed_in_dock: true,

@@ -34,7 +34,11 @@ impl Render for DragChip {
 
 impl Workspace {
     pub fn visible_columns(&self) -> Vec<&'static ColumnDef> {
-        self.state.columns.iter().filter_map(|k| columns::find(k)).collect()
+        self.state
+            .columns
+            .iter()
+            .filter_map(|k| columns::find(k))
+            .collect()
     }
 
     pub fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -46,15 +50,27 @@ impl Workspace {
 
         let compact = self.state.settings.compact_list;
         let body = (compact && count > 0).then(|| {
-            uniform_list("torrents", count, cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)))
-                .track_scroll(&self.list_scroll)
-                .size_full()
+            uniform_list(
+                "torrents",
+                count,
+                cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)),
+            )
+            .track_scroll(&self.list_scroll)
+            .size_full()
         });
         // The empty state sits over the visible pane, below the header, not in
         // the scrolled area: that is as wide as every column together, and
         // centring in it put the message off to the right.
         let top = crate::rows::BAR_H + if compact { HEADER_H } else { 0. };
-        let empty = (count == 0).then(|| div().absolute().top(px(top)).left_0().right_0().bottom_0().child(self.render_empty(&p)));
+        let empty = (count == 0).then(|| {
+            div()
+                .absolute()
+                .top(px(top))
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .child(self.render_empty(&p))
+        });
         // The list bar -- search, what's shown, sort -- sits over either view.
         let bar = self.render_list_bar(&p, cx).into_any_element();
         let content = if compact {
@@ -78,7 +94,13 @@ impl Workspace {
             let list = self.render_tall_list(cx);
             div().flex_1().min_h_0().children(list).into_any_element()
         };
-        let content = div().flex().flex_col().flex_1().min_h_0().child(bar).child(content);
+        let content = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(bar)
+            .child(content);
 
         div()
             .id("grid")
@@ -89,10 +111,18 @@ impl Workspace {
             .flex_col()
             .size_full()
             .bg(p.bg)
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_selection(false, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_selection(true, false, cx)))
-            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| this.move_selection(false, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| this.move_selection(true, true, cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectUp, _, cx| this.move_selection(false, false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectDown, _, cx| this.move_selection(true, false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ExtendUp, _, cx| this.move_selection(false, true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ExtendDown, _, cx| this.move_selection(true, true, cx)),
+            )
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 this.state.select_all_visible();
                 this.sync_selection(cx);
@@ -101,11 +131,17 @@ impl Workspace {
                 this.state.selection.clear();
                 this.sync_selection(cx);
             }))
-            .on_action(cx.listener(|this, _: &DeleteKey, window, cx| this.remove(false, window, cx)))
-            .on_action(cx.listener(|this, _: &DeleteDataKey, window, cx| this.remove(true, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &DeleteKey, window, cx| this.remove(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &DeleteDataKey, window, cx| this.remove(true, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &TogglePause, _, cx| this.toggle_pause(cx)))
             .on_action(cx.listener(|this, _: &EnterKey, _, cx| this.reveal_selected(cx)))
-            .on_action(cx.listener(|this, a: &crate::widgets::PickOption, _, cx| this.pick_list_option(a, cx)))
+            .on_action(cx.listener(|this, a: &crate::widgets::PickOption, _, cx| {
+                this.pick_list_option(a, cx)
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -119,7 +155,11 @@ impl Workspace {
     }
 
     fn render_empty(&self, p: &Palette) -> Div {
-        let message = if self.state.rows.is_empty() { "No torrents yet." } else { "No torrents match this view." };
+        let message = if self.state.rows.is_empty() {
+            "No torrents yet."
+        } else {
+            "No torrents match this view."
+        };
         div()
             .size_full()
             .flex()
@@ -128,7 +168,11 @@ impl Workspace {
             .justify_center()
             .gap(px(10.))
             .text_color(p.ink_faint)
-            .child(div().mb(px(4.)).child(crate::icons::bold_icon("logo", 40., p.ink_dim)))
+            .child(
+                div()
+                    .mb(px(4.))
+                    .child(crate::icons::bold_icon("logo", 40., p.ink_dim)),
+            )
             .child(message)
             .child(
                 div()
@@ -154,14 +198,33 @@ impl Workspace {
             )
     }
 
-    fn render_header(&self, p: &Palette, cols: &[&'static ColumnDef], cx: &mut Context<Self>) -> impl IntoElement {
-        let mut head = div().flex().flex_none().h(px(HEADER_H)).border_b_1().border_color(p.line).bg(p.bg);
+    fn render_header(
+        &self,
+        p: &Palette,
+        cols: &[&'static ColumnDef],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut head = div()
+            .flex()
+            .flex_none()
+            .h(px(HEADER_H))
+            .border_b_1()
+            .border_color(p.line)
+            .bg(p.bg);
         for col in cols {
             let key = col.key;
             let w = self.state.width(key);
-            let arrow = if self.state.sort_key == key { if self.state.sort_desc { "▼" } else { "▲" } } else { "" };
+            let arrow = if self.state.sort_key == key {
+                if self.state.sort_desc { "▼" } else { "▲" }
+            } else {
+                ""
+            };
             let label = div().min_w_0().truncate().child(col.label);
-            let sort = div().flex_none().text_size(px(8.)).text_color(p.accent).child(arrow);
+            let sort = div()
+                .flex_none()
+                .text_size(px(8.))
+                .text_color(p.accent)
+                .child(arrow);
             let mut cell = div()
                 .id(SharedString::from(format!("gh-{key}")))
                 .relative()
@@ -180,7 +243,11 @@ impl Workspace {
                 .hover(|s| s.text_color(p.ink));
             // Right-aligned headers put the arrow on the left, so the label stays
             // flush with the digits below it.
-            cell = if col.numeric { cell.justify_end().child(sort).child(label) } else { cell.child(label).child(sort) };
+            cell = if col.numeric {
+                cell.justify_end().child(sort).child(label)
+            } else {
+                cell.child(label).child(sort)
+            };
             let divider = p.divider;
             let accent = p.accent;
             cell = cell
@@ -195,7 +262,9 @@ impl Workspace {
                         for c in ALL_COLUMNS {
                             let on = this.state.columns.iter().any(|k| k == c.key);
                             let label = if c.label == "#" { "Order (#)" } else { c.label };
-                            let action = Box::new(ToggleColumn { key: c.key.to_string() });
+                            let action = Box::new(ToggleColumn {
+                                key: c.key.to_string(),
+                            });
                             menu = if c.key == "#" || c.key == "name" {
                                 menu.menu_with_disabled(label, true, action)
                             } else {
@@ -224,7 +293,11 @@ impl Workspace {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                this.resize = Some(Resize::Column { key, start_x: f32::from(ev.position.x), start_w: this.state.width(key) });
+                                this.resize = Some(Resize::Column {
+                                    key,
+                                    start_x: f32::from(ev.position.x),
+                                    start_w: this.state.width(key),
+                                });
                                 cx.stop_propagation();
                             }),
                         ),
@@ -237,7 +310,14 @@ impl Workspace {
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = Theme::get(cx).clone();
         let cols = self.visible_columns();
-        let rows: Vec<Row> = self.state.visible_rows().into_iter().skip(range.start).take(range.len()).cloned().collect();
+        let rows: Vec<Row> = self
+            .state
+            .visible_rows()
+            .into_iter()
+            .skip(range.start)
+            .take(range.len())
+            .cloned()
+            .collect();
         let focused = self.state.list_focused;
         rows.into_iter()
             .enumerate()
@@ -257,16 +337,26 @@ impl Workspace {
                 for col in &cols {
                     row = row.child(self.render_cell(&p, col, &r, ix));
                 }
-                self.wire_row(row, &r, selected, cx)
-                .into_any_element()
+                self.wire_row(row, &r, selected, cx).into_any_element()
             })
             .collect()
     }
 
     fn render_cell(&self, p: &Palette, col: &ColumnDef, r: &Row, ix: usize) -> Div {
         let w = self.state.width(col.key);
-        let cell = div().flex().flex_none().items_center().w(px(w)).h_full().px(px(10.)).overflow_hidden();
-        let cell = if col.numeric { cell.justify_end().font_features(tabular()) } else { cell };
+        let cell = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(w))
+            .h_full()
+            .px(px(10.))
+            .overflow_hidden();
+        let cell = if col.numeric {
+            cell.justify_end().font_features(tabular())
+        } else {
+            cell
+        };
         let text = |s: String| div().min_w_0().truncate().child(s);
         match col.key {
             "#" => cell.child((ix + 1).to_string()),
@@ -279,9 +369,18 @@ impl Workspace {
                     "error" => p.err,
                     _ => p.ink_faint,
                 };
-                cell.gap(px(8.)).child(icon(ic, 15., color)).child(text(r.name.clone()))
+                cell.gap(px(8.))
+                    .child(icon(ic, 15., color))
+                    .child(text(r.name.clone()))
             }
-            "size" => cell.child(fmt::bytes((if r.wanted_size > 0 { r.wanted_size } else { r.size }) as f64, false)),
+            "size" => cell.child(fmt::bytes(
+                (if r.wanted_size > 0 {
+                    r.wanted_size
+                } else {
+                    r.size
+                }) as f64,
+                false,
+            )),
             "status" => {
                 // Progress reads from the bar, so the number shows only while it moves.
                 let label = if r.done >= 1.0 || r.state == State::Error {
@@ -289,17 +388,40 @@ impl Workspace {
                 } else {
                     format!("{} {}", status_text(r), fmt::pct(r.done, 1))
                 };
-                cell.child(progress_bar(p, bar_kind(r), r.done, Some(label), px((w - 20.).max(10.)), 22.))
+                cell.child(progress_bar(
+                    p,
+                    bar_kind(r),
+                    r.done,
+                    Some(label),
+                    px((w - 20.).max(10.)),
+                    22.,
+                ))
             }
-            "seeds" => cell.child(if r.state == State::Stopped { String::new() } else { r.seeds.to_string() }),
-            "peers" => cell.child(if r.state == State::Stopped { String::new() } else { r.peers.to_string() }),
+            "seeds" => cell.child(if r.state == State::Stopped {
+                String::new()
+            } else {
+                r.seeds.to_string()
+            }),
+            "peers" => cell.child(if r.state == State::Stopped {
+                String::new()
+            } else {
+                r.peers.to_string()
+            }),
             "downloadSpeed" => cell.child(fmt::speed(r.download_speed, true)),
             "uploadSpeed" => cell.child(fmt::speed(r.upload_speed, true)),
-            "eta" => cell.child(if r.done >= 1.0 || r.download_speed == 0.0 { String::new() } else { fmt::eta(r.eta) }),
+            "eta" => cell.child(if r.done >= 1.0 || r.download_speed == 0.0 {
+                String::new()
+            } else {
+                fmt::eta(r.eta)
+            }),
             "downloaded" => cell.child(fmt::bytes(r.downloaded as f64, true)),
             "uploaded" => cell.child(fmt::bytes(r.uploaded as f64, true)),
             "ratio" => cell.child(fmt::ratio(r.ratio)),
-            "availability" => cell.child(if r.availability > 0.0 { format!("{:.3}", r.availability) } else { String::new() }),
+            "availability" => cell.child(if r.availability > 0.0 {
+                format!("{:.3}", r.availability)
+            } else {
+                String::new()
+            }),
             "label" => cell.child(text(r.labels.join(", "))),
             "addedOn" => cell.child(fmt::datetime(r.added_on)),
             "completedOn" => cell.child(fmt::datetime(r.completed_on)),

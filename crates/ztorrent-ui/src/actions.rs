@@ -121,7 +121,11 @@ pub struct CopyText {
 
 /// Cmd on macOS, Ctrl elsewhere, the way CmdOrCtrl read in the Electron menus.
 pub(crate) fn k(binding: &str) -> String {
-    if cfg!(target_os = "macos") { binding.replace("mod-", "cmd-") } else { binding.replace("mod-", "ctrl-") }
+    if cfg!(target_os = "macos") {
+        binding.replace("mod-", "cmd-")
+    } else {
+        binding.replace("mod-", "ctrl-")
+    }
 }
 
 pub fn bind_keys(cx: &mut App) {
@@ -149,7 +153,15 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&k("mod-shift-o"), RevealFolder, None),
         KeyBinding::new(&k("mod-shift-l"), ToggleAltSpeed, None),
         KeyBinding::new(&k("mod-l"), ToggleTheme, None),
-        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-ctrl-f" } else { "f11" }, ToggleFullScreen, None),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-ctrl-f"
+            } else {
+                "f11"
+            },
+            ToggleFullScreen,
+            None,
+        ),
         KeyBinding::new("up", SelectUp, list),
         KeyBinding::new("down", SelectDown, list),
         KeyBinding::new("shift-up", ExtendUp, list),
