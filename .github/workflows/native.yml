@@ -171,10 +171,31 @@ jobs:
 
       # A prebuilt binary where there is one, rather than compiling it each run.
       - name: Install cargo-packager
-        if: env.SHIP == 'true'
+        if: env.SHIP == 'true' && runner.os != 'Windows'
         uses: taiki-e/install-action@7623a79cdfecb99d681017af368ca353d9f49bb5 # v2
         with:
           tool: cargo-packager@0.11.8
+
+      # install-action needs unzip, which the Windows images no longer have, so
+      # there it is the same cargo-binstall, pinned and unpacked by PowerShell.
+      - name: Install cargo-packager (Windows)
+        if: env.SHIP == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arch = '${{ matrix.target }}'.Split('-')[0]
+          $sha = @{
+            x86_64  = 'f4641479477aca40387e88297e3813fab8e44a8d21f25faa44e0ff33e2bc1726'
+            aarch64 = 'a3996cbd0c7fa2be599bd52eaf70ccd8c0dce4cce8d01345d486f47b0e0ee0f9'
+          }[$arch]
+          $zip = "$env:RUNNER_TEMP\cargo-binstall.zip"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 5 -OutFile $zip "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.23.0/cargo-binstall-$arch-pc-windows-msvc.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha) { throw 'cargo-binstall does not match its checksum' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\cargo-binstall" -Force
+          & "$env:RUNNER_TEMP\cargo-binstall\cargo-binstall.exe" binstall --no-confirm --locked cargo-packager@0.11.8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # cargo-packager saves AppRun as 0764, and appimagetool refuses to package
       # one that not everybody can run. It keeps a copy that is already there.
