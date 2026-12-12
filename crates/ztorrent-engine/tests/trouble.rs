@@ -82,12 +82,33 @@ impl Rig {
     }
 }
 
+/// An engine with a port peers can reach. The random port it picks can be refused,
+/// with several engines starting at once: then another one is started.
+fn listening(dir: &Path) -> (Rig, u16) {
+    let mut why = Vec::new();
+    for _ in 0..5 {
+        let rig = Rig::start(dir);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let port = rig.ask(Command::Bootstrap).globals.listen_port;
+            if port > 0 {
+                return (rig, port);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        why.extend(rig.ask(Command::Bootstrap).log.into_iter().map(|l| l.message));
+        eprintln!("no port, starting another engine: {why:#?}");
+        rig.stop();
+    }
+    panic!("no engine got a port: {why:#?}");
+}
+
 /// An engine seeding `share/data.bin`, its port, and the .torrent it made.
 fn seeder(dir: &Path) -> (Rig, u16, PathBuf) {
     let share = dir.join("share");
     std::fs::create_dir_all(&share).unwrap();
     std::fs::write(share.join("data.bin"), (0..SIZE).map(|i| (i % 251) as u8).collect::<Vec<_>>()).unwrap();
-    let mut rig = Rig::start(dir);
+    let (mut rig, port) = listening(dir);
     let torrent = dir.join("share.torrent");
     rig.ask(|r| Command::CreateTorrent {
         options: CreateTorrentOptions {
@@ -103,15 +124,7 @@ fn seeder(dir: &Path) -> (Rig, u16, PathBuf) {
     })
     .unwrap();
     rig.until_state(State::Seeding, 20);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let port = rig.ask(Command::Bootstrap).globals.listen_port;
-        if port > 0 {
-            return (rig, port, torrent);
-        }
-        assert!(Instant::now() < deadline, "no port");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    (rig, port, torrent)
 }
 
 /// Moves a folder, waiting for Windows to see that its files were closed.
