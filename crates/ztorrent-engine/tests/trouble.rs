@@ -383,7 +383,10 @@ fn a_torrent_file_gives_a_waiting_magnet_its_metadata() {
         }
         rig.until_state(State::Downloading, 10);
         finish(&mut rig, &t, port, 40);
-        assert!(leech_dir.path().join("downloads/share/data.bin").exists());
+        // The state turns before the file is given its final name.
+        let file = leech_dir.path().join("downloads/share/data.bin");
+        rig.until("the .part dropped", 10, |_| file.exists());
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), SIZE as u64);
         rig.stop();
     }
     seed.stop();
