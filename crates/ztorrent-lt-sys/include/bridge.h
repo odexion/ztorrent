@@ -32,12 +32,15 @@ public:
     bool remove(std::uint64_t handle, bool delete_files);
     void pause(std::uint64_t handle) const;
     void resume(std::uint64_t handle) const;
-    void recheck(std::uint64_t handle) const;
+    void recover(std::uint64_t handle) const;
+    void recheck(std::uint64_t handle, bool hold) const;
     void reannounce(std::uint64_t handle) const;
     void set_sequential(std::uint64_t handle, bool on) const;
     void set_file_priority(std::uint64_t handle, std::int32_t index, std::uint8_t priority) const;
     void set_max_uploads(std::uint64_t handle, std::int32_t slots) const;
     bool add_tracker(std::uint64_t handle, rust::Str url) const;
+    void add_url_seed(std::uint64_t handle, rust::Str url) const;
+    bool set_metadata(std::uint64_t handle, rust::Slice<std::uint8_t const> torrent) const;
     void connect_peer(std::uint64_t handle, rust::Str ip, std::uint16_t port) const;
     void rename_file(std::uint64_t handle, std::int32_t index, rust::Str path) const;
     bool save_resume_data(std::uint64_t handle) const;
@@ -72,6 +75,7 @@ private:
 };
 
 std::unique_ptr<Session> new_session(SessionConfig const& config);
+std::int64_t free_space(rust::Str path);
 MetaInfo inspect_buffer(rust::Slice<std::uint8_t const> buffer);
 MetaInfo inspect_magnet(rust::Str uri);
 rust::Vec<std::uint8_t> create_torrent(CreateParams const& params, ProgressSink const& sink);

@@ -138,7 +138,7 @@ impl Workspace {
                 cx.listener(|this, _: &DeleteDataKey, window, cx| this.remove(true, window, cx)),
             )
             .on_action(cx.listener(|this, _: &TogglePause, _, cx| this.toggle_pause(cx)))
-            .on_action(cx.listener(|this, _: &EnterKey, _, cx| this.reveal_selected(cx)))
+            .on_action(cx.listener(|this, _: &EnterKey, window, cx| this.reveal_selected(window, cx)))
             .on_action(cx.listener(|this, a: &crate::widgets::PickOption, _, cx| {
                 this.pick_list_option(a, cx)
             }))

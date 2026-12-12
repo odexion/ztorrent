@@ -31,6 +31,7 @@ actions!(
         RemoveData,
         CopyMagnet,
         RevealFolder,
+        SetLocation,
         SaveTorrentAs,
         Properties,
         ToggleSequential,

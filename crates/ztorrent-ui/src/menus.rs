@@ -85,6 +85,7 @@ pub fn set_menus(settings: &Settings, labels: &[String], cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Copy Magnet URI", CopyMagnet),
             MenuItem::action("Open Containing Folder", RevealFolder),
+            MenuItem::action("Set Location…", SetLocation),
         ],
         disabled: false,
     });

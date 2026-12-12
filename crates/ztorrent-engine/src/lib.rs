@@ -9,6 +9,7 @@
 
 mod config;
 mod details;
+mod disk;
 mod net;
 mod paths;
 mod search;
@@ -33,6 +34,8 @@ use ztorrent_lt_sys as lt;
 const TICK: Duration = Duration::from_secs(1);
 const RESUME_EVERY: Duration = Duration::from_secs(300);
 const SNAPSHOT_EVERY: Duration = Duration::from_secs(30);
+const FILES_EVERY: Duration = Duration::from_secs(10);
+const RETRY_WAIT_MAX: Duration = Duration::from_secs(1800);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 pub struct EngineOptions {
@@ -75,6 +78,8 @@ enum Internal {
     Log(String, LogLevel),
     Fetched { bytes: Result<Vec<u8>, String>, options: AddOptions, reply: Option<Reply<Result<AddOutcome, String>>> },
     Created { options: CreateTorrentOptions, bytes: Vec<u8> },
+    /// Torrents whose files were not where they should be, to be looked at again.
+    Missing(Vec<String>),
 }
 
 pub(crate) struct Engine {
@@ -99,6 +104,12 @@ pub(crate) struct Engine {
     next_resume: Instant,
     next_snapshot: Instant,
     next_interface: Instant,
+    next_files: Instant,
+    /// A look at the files is under way on its own thread.
+    looking: bool,
+    problems: Vec<Problem>,
+    /// The state file could not be written, and the user has been told.
+    save_failed: bool,
     /// None until the bound interface has been looked at once.
     bind_address: Option<Option<String>>,
     suspended: Vec<String>,
@@ -154,6 +165,10 @@ impl Engine {
             next_resume: now + RESUME_EVERY,
             next_snapshot: now + SNAPSHOT_EVERY,
             next_interface: now,
+            next_files: now + FILES_EVERY,
+            looking: false,
+            problems: Vec::new(),
+            save_failed: false,
             bind_address: None,
             suspended: Vec::new(),
         };
@@ -235,8 +250,121 @@ impl Engine {
                     }
                 }
             }
+            if now >= self.next_files && !self.looking {
+                self.next_files = now + FILES_EVERY;
+                self.look_for_files();
+            }
             self.store.flush_if_due();
+            self.report_save_error();
         }
+    }
+
+    /// Once when saving starts to fail and once when it works again.
+    fn report_save_error(&mut self) {
+        match (self.store.save_error.clone(), self.save_failed) {
+            (Some(err), false) => {
+                self.save_failed = true;
+                self.log(format!("Could not save the torrent list: {err}. Trying again until it works."), LogLevel::Error);
+            }
+            (None, true) => {
+                self.save_failed = false;
+                self.log("The torrent list is saved again.", LogLevel::Info);
+            }
+            _ => {}
+        }
+    }
+
+    // ------------------------------------------------------------- trouble
+
+    /// Records why a torrent stopped, and tells the log and the window, once.
+    fn problem(&mut self, i: usize, code: i64, message: String) {
+        let t = &mut self.torrents[i];
+        // One full disk fails a write for every block in flight.
+        let again = t.error.is_some() && code != lt::fault::OTHER && t.fault == code;
+        if again || t.error.as_ref() == Some(&message) {
+            return;
+        }
+        t.error = Some(message.clone());
+        t.fault = code;
+        t.rechecking = false;
+        if code == lt::fault::DISK_FULL {
+            t.retry_at = Some(Instant::now() + t.retry_wait);
+            t.retry_wait = (t.retry_wait * 2).min(RETRY_WAIT_MAX);
+        }
+        let (id, name) = (t.rec.id.clone(), t.rec.name.clone());
+        self.log(format!("Error on \"{name}\": {message}"), LogLevel::Error);
+        self.problems.push(Problem { id, name, message });
+    }
+
+    /// Looks for the files of every running torrent, off this thread. An open file
+    /// goes on being read and written after it is moved, so nothing else notices.
+    fn look_for_files(&mut self) {
+        let running: Vec<(String, disk::Expected)> = self
+            .torrents
+            .iter()
+            .filter(|t| t.live() && !t.rechecking && matches!(t.state(), State::Downloading | State::Seeding))
+            .map(|t| (t.rec.id.clone(), disk::expected(t)))
+            .collect();
+        if running.is_empty() {
+            return;
+        }
+        self.looking = true;
+        let tx = self.internal_tx.clone();
+        std::thread::spawn(move || {
+            let gone = running.into_iter().filter(|(_, e)| e.missing().is_some()).map(|(id, _)| id).collect();
+            let _ = tx.send(Internal::Missing(gone));
+        });
+    }
+
+    /// Takes a torrent whose files are gone out of the session, so it neither
+    /// claims to seed what is not there nor quietly downloads it all again.
+    /// Returns whether it did.
+    fn halt_if_missing(&mut self, i: usize) -> bool {
+        let Some(message) = disk::expected(&self.torrents[i]).missing() else { return false };
+        self.leave_session(i);
+        self.torrents[i].want_start = false;
+        self.torrents[i].rec.state = State::Error;
+        self.problem(i, lt::fault::NOT_FOUND, message);
+        true
+    }
+
+    /// A full disk is the one error that passes by itself: once there is room, the
+    /// torrents it stopped go on.
+    fn retry_full_disks(&mut self) {
+        let now = Instant::now();
+        for i in 0..self.torrents.len() {
+            let t = &self.torrents[i];
+            let Some(h) = t.handle.filter(|_| t.live()) else { continue };
+            if t.fault != lt::fault::DISK_FULL || !t.want_start || t.state() != State::Error || t.retry_at.is_none_or(|at| now < at) {
+                continue;
+            }
+            let left = (t.status.total_wanted - t.status.total_wanted_done).max(0) as u64;
+            let free = lt::free_space(&t.rec.save_path);
+            let t = &mut self.torrents[i];
+            t.retry_at = Some(now + torrent::RETRY_WAIT);
+            if free < 0 || (free as u64) < left.min(disk::ROOM_TO_RESUME) {
+                continue;
+            }
+            t.clear_error();
+            let name = t.rec.name.clone();
+            self.session.recover(h);
+            self.resume_or_hold(i);
+            self.log(format!("There is room on the disk again; \"{name}\" goes on."), LogLevel::Info);
+        }
+    }
+
+    /// Resumes a torrent, unless the bound interface is down: then it waits for
+    /// that with the others, so pressing Start cannot get round the kill switch.
+    fn resume_or_hold(&mut self, i: usize) {
+        let Some(h) = self.torrents[i].handle else { return };
+        let id = self.torrents[i].rec.id.clone();
+        self.suspended.retain(|s| *s != id);
+        if self.bind_address == Some(None) {
+            self.suspended.push(id);
+        } else {
+            self.session.resume(h);
+        }
+        self.torrents[i].status = self.session.status(h);
     }
 
     fn emit(&self, event: Event) {
@@ -270,6 +398,11 @@ impl Engine {
             self.persist();
         }
         self.enforce_seed_goals();
+        self.retry_full_disks();
+        if !self.problems.is_empty() {
+            let problems = std::mem::take(&mut self.problems);
+            self.emit(Event::Problems(problems));
+        }
         self.session.pin_mut().post_session_stats();
         if Instant::now() >= self.next_snapshot {
             self.next_snapshot = Instant::now() + SNAPSHOT_EVERY;
@@ -367,12 +500,10 @@ impl Engine {
                 created_on: if old.created_on == 0 { meta.created * 1000 } else { old.created_on },
                 private: meta.private_flag,
             });
-            if !meta.trackers.is_empty() {
-                t.rec.announce = Some(meta.trackers.clone());
-            }
-            if !meta.url_seeds.is_empty() {
-                t.rec.web_seeds = Some(meta.url_seeds.clone());
-            }
+            // Added to, never replaced: the session does not know the udp://
+            // trackers a proxy keeps out of it, and they are wanted again after.
+            add_missing(&mut t.rec.announce, &meta.trackers);
+            add_missing(&mut t.rec.web_seeds, &meta.url_seeds);
         }
         if !files.is_empty() {
             t.rec.files = Some(
@@ -406,7 +537,7 @@ impl Engine {
                 r.downloaded_base = t.downloaded();
                 r.active_base = t.active_secs();
                 r.finished_base = t.finished_secs();
-                r.state = t.state();
+                r.state = t.saved_state();
                 r
             })
             .collect();
@@ -419,14 +550,21 @@ impl Engine {
         (hash.len() >= 40 && hash.chars().all(|c| c.is_ascii_hexdigit())).then(|| self.resume_dir.join(format!("{hash}.resume")))
     }
 
-    fn write_resume(&self, i: usize, data: &[u8]) {
+    fn write_resume(&mut self, i: usize, data: &[u8]) {
         let Some(path) = self.resume_path(&self.torrents[i]) else { return };
+        // Waiting to be checked from scratch, so what this claims is not to be
+        // believed -- not after a restart either, which forgets the check was due.
+        if self.torrents[i].verify {
+            let _ = std::fs::remove_file(path);
+            return;
+        }
         let tmp = path.with_extension("resume.tmp");
         let result = std::fs::create_dir_all(&self.resume_dir)
             .and_then(|_| std::fs::write(&tmp, data))
             .and_then(|_| std::fs::rename(&tmp, &path));
         if let Err(err) = result {
-            eprintln!("[engine] could not write resume data: {err}");
+            let name = self.torrents[i].rec.name.clone();
+            self.log(format!("Could not save the progress of \"{name}\": {err}"), LogLevel::Warn);
         }
     }
 
@@ -442,7 +580,10 @@ impl Engine {
         let mut active_downloads = 0;
         for &i in &order {
             let t = &self.torrents[i];
-            if t.handle.is_none() || t.stopping || t.state() == State::Paused {
+            // One that failed leaves its place to the next, except on a full disk:
+            // that one goes on by itself, and the next would only meet the same.
+            let failed = t.state() == State::Error && t.fault != lt::fault::DISK_FULL;
+            if t.handle.is_none() || t.stopping || failed || (t.state() == State::Paused && !t.want_start) {
                 continue;
             }
             active_total += 1;
@@ -461,6 +602,9 @@ impl Engine {
                 continue;
             }
             self.spawn_torrent(i);
+            if self.torrents[i].handle.is_none() {
+                continue;
+            }
             active_total += 1;
             if !will_seed {
                 active_downloads += 1;
@@ -474,13 +618,17 @@ impl Engine {
         if t.handle.is_some() {
             return;
         }
+        if self.halt_if_missing(i) {
+            return;
+        }
+        let t = &self.torrents[i];
         let bytes = t.rec.torrent_file.as_deref().and_then(|b| B64.decode(b).ok());
         let magnet = t.rec.magnet_uri.clone().unwrap_or_default();
         if bytes.is_none() && magnet.is_empty() {
             let t = &mut self.torrents[i];
+            t.want_start = false;
             t.rec.state = State::Error;
-            t.error = Some("No torrent data".into());
-            return;
+            return self.problem(i, lt::fault::OTHER, "There is no torrent data for this entry. Remove it and add it again.".into());
         }
         let save_path = PathBuf::from(&t.rec.save_path);
         let mut params = lt::AddParams {
@@ -490,10 +638,16 @@ impl Engine {
             disable_pex: !self.started.enable_pex,
             strip_udp_trackers: self.policy.is_some(),
             max_uploads: settings.max_upload_slots.clamp(1, i32::MAX as u64) as i32,
+            trackers: t.rec.announce.clone().unwrap_or_default(),
+            url_seeds: t.rec.web_seeds.clone().unwrap_or_default(),
+            verify: t.verify,
             ..Default::default()
         };
         let mut plan = Vec::new();
         if let Some(meta) = bytes.as_deref().and_then(|b| lt::inspect_buffer(b).ok()) {
+            // Resume data can have lost some of these to a proxy.
+            params.trackers.extend(meta.trackers.iter().cloned());
+            params.url_seeds.extend(meta.url_seeds.iter().cloned());
             plan = plan_parts(&save_path, &meta.files, settings.part_files);
             params.renamed = plan
                 .iter()
@@ -512,7 +666,6 @@ impl Engine {
             None => params.magnet = magnet,
         }
 
-        let name = t.rec.name.clone();
         match self.session.pin_mut().add(&params) {
             Ok(h) => {
                 let status = self.session.status(h);
@@ -521,7 +674,9 @@ impl Engine {
                 let t = &mut self.torrents[i];
                 t.handle = Some(h);
                 t.plan = plan;
-                t.error = None;
+                // Checking is what starting does now, so say how it went.
+                t.rechecking = std::mem::take(&mut t.verify) && status.has_metadata;
+                t.clear_error();
                 t.stopping = false;
                 t.up_at_spawn = None;
                 t.down_at_spawn = None;
@@ -536,9 +691,9 @@ impl Engine {
             }
             Err(err) => {
                 let t = &mut self.torrents[i];
+                t.want_start = false;
                 t.rec.state = State::Error;
-                t.error = Some(err.what().to_string());
-                self.log(format!("Failed to start \"{name}\": {}", err.what()), LogLevel::Error);
+                self.problem(i, lt::fault::OTHER, format!("Could not start: {}", err.what()));
             }
         }
     }
@@ -595,6 +750,12 @@ impl Engine {
             self.torrents[i].status = status;
         }
         self.sync_record(i, true);
+        // Written now rather than in five minutes: after a crash, resume data from
+        // before the rename names files that are gone, and everything is checked
+        // again.
+        if let Some(h) = self.torrents[i].handle {
+            self.session.save_resume_data(h);
+        }
         let t = &self.torrents[i];
         let name = t.rec.name.clone();
         if let Some(err) = t.rename_error.clone() {
@@ -820,6 +981,25 @@ impl Engine {
                 self.pump_queue();
                 self.send_tick();
             }
+            Command::SetLocation { ids, folder, reply } => {
+                let mut out = Relocated::default();
+                for id in &ids {
+                    let Some(i) = self.index(id) else { continue };
+                    let name = self.torrents[i].rec.name.clone();
+                    match self.set_location(i, &folder) {
+                        Ok(()) => out.done.push(name),
+                        Err(why) => {
+                            let message = format!("\"{name}\" was left as it is: {why}.");
+                            self.log(message.clone(), LogLevel::Warn);
+                            out.refused.push(message);
+                        }
+                    }
+                }
+                self.persist();
+                self.pump_queue();
+                self.send_tick();
+                let _ = reply.send(out);
+            }
             Command::MoveQueue { id, delta } => {
                 let mut order: Vec<usize> = (0..self.torrents.len()).collect();
                 order.sort_by_key(|&i| self.torrents[i].order());
@@ -904,6 +1084,10 @@ impl Engine {
             Command::AddTracker { id, url } => {
                 let Some(i) = self.index(&id) else { return };
                 let name = self.torrents[i].rec.name.clone();
+                let url = url.trim().to_string();
+                if url.is_empty() {
+                    return;
+                }
                 if self.policy.is_some() && egress::is_udp_tracker(&url) {
                     self.log(
                         format!("Not adding {url}: udp:// trackers cannot be routed while a proxy or interface binding is on."),
@@ -911,14 +1095,19 @@ impl Engine {
                     );
                     return;
                 }
+                // On the record too, so it is there when a stopped torrent starts.
+                add_missing(&mut self.torrents[i].rec.announce, std::slice::from_ref(&url));
                 if let Some(h) = self.torrents[i].handle {
-                    if self.session.add_tracker(h, &url) {
-                        self.log(format!("Added tracker {url} to \"{name}\"."), LogLevel::Info);
-                    }
+                    self.session.add_tracker(h, &url);
                 }
+                self.log(format!("Added tracker {url} to \"{name}\"."), LogLevel::Info);
+                self.persist();
+                self.send_tick();
             }
             Command::AddPeer { id, address } => {
-                let Some(h) = self.index(&id).and_then(|i| self.torrents[i].handle) else { return };
+                let Some(h) = self.index(&id).and_then(|i| self.torrents[i].handle) else {
+                    return self.log(format!("Peer {address} not added: start the torrent first."), LogLevel::Warn);
+                };
                 let ok = parse_peer(&address).is_some_and(|(ip, port)| self.session.connect_peer(h, &ip, port).is_ok());
                 if ok {
                     self.log(format!("Added peer {address}."), LogLevel::Info);
@@ -969,22 +1158,28 @@ impl Engine {
     fn start_torrent(&mut self, id: &str) {
         let Some(i) = self.index(id) else { return };
         let t = &mut self.torrents[i];
+        // Cleared, so an error that is still there is reported again.
+        t.clear_error();
+        t.retry_wait = torrent::RETRY_WAIT;
         t.want_start = true;
         let name = t.rec.name.clone();
         match t.handle {
             Some(h) if !t.stopping => {
-                self.session.resume(h);
-                self.suspended.retain(|s| s != id);
-                let t = &mut self.torrents[i];
-                t.status = self.session.status(h);
-                t.rec.state = t.state();
+                if !self.halt_if_missing(i) {
+                    self.session.recover(h);
+                    self.resume_or_hold(i);
+                    let t = &mut self.torrents[i];
+                    t.rec.state = t.state();
+                }
             }
             _ => {
                 t.rec.state = State::Queued;
                 self.pump_queue();
             }
         }
-        self.log(format!("Started \"{name}\"."), LogLevel::Info);
+        if self.torrents[i].error.is_none() {
+            self.log(format!("Started \"{name}\"."), LogLevel::Info);
+        }
         self.persist();
         self.send_tick();
     }
@@ -1002,6 +1197,8 @@ impl Engine {
         let name = t.rec.name.clone();
         self.log(format!("Paused \"{name}\"."), LogLevel::Info);
         self.persist();
+        // Its place in the queue goes to the next one waiting.
+        self.pump_queue();
         self.send_tick();
     }
 
@@ -1009,6 +1206,19 @@ impl Engine {
     fn stop(&mut self, id: &str) {
         let Some(i) = self.index(id) else { return };
         self.torrents[i].want_start = false;
+        self.torrents[i].clear_error();
+        self.leave_session(i);
+        let t = &mut self.torrents[i];
+        t.rec.state = State::Stopped;
+        let name = t.rec.name.clone();
+        self.log(format!("Stopped \"{name}\"."), LogLevel::Info);
+        self.persist();
+        self.pump_queue();
+        self.send_tick();
+    }
+
+    /// Takes a torrent out of the session, its progress saved and its record kept.
+    fn leave_session(&mut self, i: usize) {
         if let Some(h) = self.torrents[i].handle.filter(|_| !self.torrents[i].stopping) {
             if let Some(t) = self.torrents.get_mut(i) {
                 t.status = self.session.status(h);
@@ -1021,17 +1231,12 @@ impl Engine {
             t.rec.finished_base = t.finished_secs();
             t.rec.progress = t.done();
             t.stopping = true;
+            // Nothing more is sent or written while the resume data is on its way.
+            self.session.pause(h);
             if !self.session.save_resume_data(h) {
                 self.complete_stop(i);
             }
         }
-        let t = &mut self.torrents[i];
-        t.rec.state = State::Stopped;
-        let name = t.rec.name.clone();
-        self.log(format!("Stopped \"{name}\"."), LogLevel::Info);
-        self.persist();
-        self.pump_queue();
-        self.send_tick();
     }
 
     fn complete_stop(&mut self, i: usize) {
@@ -1042,6 +1247,7 @@ impl Engine {
         }
         let t = &mut self.torrents[i];
         t.stopping = false;
+        t.rechecking = false;
         t.status = lt::Status::default();
         t.up_at_spawn = None;
         t.down_at_spawn = None;
@@ -1052,17 +1258,39 @@ impl Engine {
 
     fn recheck(&mut self, id: &str) {
         let Some(i) = self.index(id) else { return };
-        match self.torrents[i].handle.filter(|_| !self.torrents[i].stopping) {
+        let name = self.torrents[i].rec.name.clone();
+        let live = self.torrents[i].handle.filter(|_| !self.torrents[i].stopping);
+        if live.is_some() && !self.torrents[i].status.has_metadata {
+            return self.log(format!("\"{name}\" has nothing to check until its metadata arrives."), LogLevel::Info);
+        }
+        let t = &mut self.torrents[i];
+        // What is on disk is about to be counted afresh, so nothing is expected to
+        // be there: this is how files that are gone for good are fetched again.
+        for f in t.rec.files.iter_mut().flatten() {
+            f.downloaded = 0;
+            f.progress = 0.0;
+        }
+        t.clear_error();
+        match live {
             Some(h) => {
-                self.torrents[i].rechecking = true;
-                self.session.recheck(h);
-                let name = self.torrents[i].rec.name.clone();
+                t.rechecking = true;
+                let down = self.bind_address == Some(None);
+                let hold = down || (t.status.paused && t.status.error.is_empty());
+                if down && t.want_start && !self.suspended.iter().any(|s| s == id) {
+                    self.suspended.push(id.to_string());
+                }
+                self.session.recheck(h, hold);
+                self.torrents[i].status = self.session.status(h);
                 self.log(format!("Re-checking \"{name}\"..."), LogLevel::Info);
                 self.send_tick();
             }
-            // Stopped torrents are re-checked by starting them: every piece on disk
-            // is verified as the session takes them on.
-            None => self.start_torrent(id),
+            // Out of the session there is nothing to check with, so it is started,
+            // and told not to take the resume data's word for what is there.
+            None => {
+                t.verify = true;
+                self.log(format!("Re-checking \"{name}\"..."), LogLevel::Info);
+                self.start_torrent(id);
+            }
         }
     }
 
@@ -1111,6 +1339,39 @@ impl Engine {
         );
     }
 
+    /// Points a torrent at the folder its files are in now. It goes on as it was:
+    /// stopped or paused stays so, and one that failed for want of them starts.
+    fn set_location(&mut self, i: usize, folder: &Path) -> Result<(), String> {
+        let save_path = disk::locate(&self.torrents[i], folder)?;
+        let path = save_path.to_string_lossy().into_owned();
+        let before = self.torrents[i].state();
+        if self.torrents[i].rec.save_path == path && before != State::Error {
+            return Ok(());
+        }
+        self.leave_session(i);
+        let t = &mut self.torrents[i];
+        t.clear_error();
+        t.retry_wait = torrent::RETRY_WAIT;
+        t.rec.save_path = path;
+        // The names match; whether the contents do is for the hashes to say.
+        t.verify = true;
+        if let Some(resume) = self.resume_path(&self.torrents[i]) {
+            let _ = std::fs::remove_file(resume);
+        }
+        let t = &mut self.torrents[i];
+        t.want_start |= before == State::Error;
+        t.rec.state = if t.want_start {
+            State::Queued
+        } else if before == State::Paused {
+            State::Paused
+        } else {
+            State::Stopped
+        };
+        let name = t.rec.name.clone();
+        self.log(format!("\"{name}\" is now in {}.", save_path.display()), LogLevel::Info);
+        Ok(())
+    }
+
     fn resolve_path(&self, i: usize, file: Option<usize>) -> Option<ResolvedPath> {
         let t = &self.torrents[i];
         let save_path = PathBuf::from(&t.rec.save_path);
@@ -1129,6 +1390,8 @@ impl Engine {
                 }
             }
         };
+        let part = PathBuf::from(format!("{}{PART_SUFFIX}", target.display()));
+        let target = if !target.exists() && part.exists() { part } else { target };
         Some(ResolvedPath { exists: target.exists(), target, save_path })
     }
 
@@ -1204,11 +1467,13 @@ impl Engine {
             Err(err) => return self.add_failed(err, reply),
         };
         let info_hash = meta.info_hash.to_ascii_lowercase();
-        if let Some(existing) = self.torrents.iter().find(|t| t.rec.info_hash.as_deref() == Some(info_hash.as_str())) {
-            let (id, name) = (existing.rec.id.clone(), existing.rec.name.clone());
-            self.log(format!("\"{name}\" is already in the list."), LogLevel::Warn);
+        if let Some(i) = self.torrents.iter().position(|t| t.rec.info_hash.as_deref() == Some(info_hash.as_str())) {
+            let merged = self.merge(i, &meta, bytes);
+            self.log(merged.describe(), LogLevel::Info);
+            self.persist();
+            self.send_tick();
             if let Some(r) = reply {
-                let _ = r.send(Ok(AddOutcome::Duplicate(id)));
+                let _ = r.send(Ok(AddOutcome::Merged(merged)));
             }
             return;
         }
@@ -1218,12 +1483,7 @@ impl Engine {
         options.label = self.same_label(options.label.trim());
         let order = self.order_seq;
         self.order_seq += 1;
-        let files = (!meta.files.is_empty()).then(|| {
-            meta.files
-                .iter()
-                .map(|f| FileSnap { name: f.name.clone(), path: f.path.clone(), length: f.size.max(0) as u64, downloaded: 0, progress: 0.0 })
-                .collect()
-        });
+        let files = (!meta.files.is_empty()).then(|| file_snaps(&meta));
         let rec = TorrentRecord {
             id: uuid::Uuid::new_v4().to_string(),
             info_hash: Some(info_hash.clone()),
@@ -1242,12 +1502,7 @@ impl Engine {
             files,
             announce: (!meta.trackers.is_empty()).then(|| meta.trackers.clone()),
             web_seeds: (!meta.url_seeds.is_empty()).then(|| meta.url_seeds.clone()),
-            meta: bytes.as_ref().map(|_| TorrentMeta {
-                comment: meta.comment.clone(),
-                created_by: meta.creator.clone(),
-                created_on: meta.created * 1000,
-                private: meta.private_flag,
-            }),
+            meta: bytes.as_ref().map(|_| torrent_meta(&meta)),
             state: State::Queued,
             ..Default::default()
         };
@@ -1269,6 +1524,55 @@ impl Engine {
         if let Some(r) = reply {
             let _ = r.send(Ok(AddOutcome::Added(id)));
         }
+    }
+
+    /// The same torrent from somewhere else brings other ways to reach its swarm:
+    /// the trackers, web seeds, peers and metadata the one in the list lacks.
+    fn merge(&mut self, i: usize, meta: &lt::MetaInfo, bytes: Option<Vec<u8>>) -> Merged {
+        let t = &self.torrents[i];
+        let handle = t.handle.filter(|_| !t.stopping);
+        let mut out = Merged { id: t.rec.id.clone(), name: t.rec.name.clone(), ..Default::default() };
+        // Without metadata it is not known to be private, and a .torrent that
+        // brings the metadata brings the torrent's own trackers with it.
+        if t.rec.torrent_file.is_some() && (meta.private_flag || t.rec.meta.as_ref().is_some_and(|m| m.private)) {
+            out.private = true;
+        } else {
+            let routed = self.policy.is_some();
+            let urls: Vec<String> = meta.trackers.iter().filter(|u| !(routed && egress::is_udp_tracker(u))).cloned().collect();
+            let trackers = add_missing(&mut self.torrents[i].rec.announce, &urls);
+            let seeds = add_missing(&mut self.torrents[i].rec.web_seeds, &meta.url_seeds);
+            if let Some(h) = handle {
+                trackers.iter().for_each(|u| {
+                    self.session.add_tracker(h, u);
+                });
+                seeds.iter().for_each(|u| self.session.add_url_seed(h, u));
+                out.peers = meta
+                    .peers
+                    .iter()
+                    .filter_map(|p| parse_peer(p))
+                    .filter(|(ip, port)| self.session.connect_peer(h, ip, *port).is_ok())
+                    .count();
+            }
+            (out.trackers, out.web_seeds) = (trackers.len(), seeds.len());
+        }
+        if let Some(bytes) = bytes.filter(|_| self.torrents[i].rec.torrent_file.is_none()) {
+            out.metadata = true;
+            let t = &mut self.torrents[i];
+            t.rec.torrent_file = Some(B64.encode(&bytes));
+            t.rec.name = meta.name.clone();
+            t.rec.length = meta.total_size.max(0) as u64;
+            t.rec.piece_length = meta.piece_length.max(0) as u64;
+            t.rec.files = Some(file_snaps(meta));
+            t.rec.meta = Some(torrent_meta(meta));
+            out.name = meta.name.clone();
+            if let Some(h) = handle {
+                // The rest follows when the session reports the metadata.
+                if let Err(err) = self.session.set_metadata(h, &bytes) {
+                    self.log(format!("Could not use the metadata for \"{}\": {}", out.name, err.what()), LogLevel::Warn);
+                }
+            }
+        }
+        out
     }
 
     fn create(&mut self, options: CreateTorrentOptions, progress: Option<futures_channel::mpsc::UnboundedSender<f32>>, reply: Reply<Result<u64, String>>) {
@@ -1330,6 +1634,26 @@ impl Engine {
                     self.add_parsed(Some(bytes), None, opts, None);
                 }
             }
+            Internal::Missing(ids) => {
+                self.looking = false;
+                let mut halted = false;
+                for id in ids {
+                    // Things move on while the disk is looked at: it may have been
+                    // stopped, or be in the middle of a check.
+                    if let Some(i) = self.index(&id)
+                        && self.torrents[i].live()
+                        && !self.torrents[i].rechecking
+                        && matches!(self.torrents[i].state(), State::Downloading | State::Seeding)
+                    {
+                        halted |= self.halt_if_missing(i);
+                    }
+                }
+                if halted {
+                    self.persist();
+                    self.pump_queue();
+                    self.send_tick();
+                }
+            }
         }
     }
 
@@ -1350,10 +1674,26 @@ impl Engine {
                     t.rec.state = State::Seeding;
                     self.commit_part_files(i, first);
                 }
-                (K::TorrentError | K::FileError, Some(i)) => {
+                // One on its way out of the session has already been dealt with.
+                (K::TorrentError | K::FileError, Some(i)) if self.torrents[i].stopping => {}
+                (K::FileError, Some(i)) => {
+                    let message = disk::describe(alert.number, &alert.message, &self.torrents[i].rec.save_path);
+                    self.problem(i, alert.number, message);
+                }
+                (K::TorrentError, Some(i)) => {
+                    // A disk error was reported just before, with the file it was about.
+                    if self.torrents[i].error.is_none() {
+                        let message = disk::describe(alert.number, &alert.message, &self.torrents[i].rec.save_path);
+                        self.problem(i, alert.number, message);
+                    }
+                    if let Some(h) = self.torrents[i].handle {
+                        self.torrents[i].status = self.session.status(h);
+                    }
+                    self.pump_queue();
+                }
+                (K::ResumeRejected, Some(i)) => {
                     let name = self.torrents[i].rec.name.clone();
-                    self.torrents[i].error = Some(alert.message.clone());
-                    self.log(format!("Error on \"{name}\": {}", alert.message), LogLevel::Error);
+                    self.log(format!("The files of \"{name}\" are not as they were left; checking them again."), LogLevel::Warn);
                 }
                 (K::ResumeData, Some(i)) => {
                     self.write_resume(i, &alert.data);
@@ -1392,7 +1732,7 @@ impl Engine {
                     if t.pending_renames > 0 {
                         t.pending_renames -= 1;
                         // A zero-length or never-written file has nothing to move.
-                        if alert.message.contains("No such file") {
+                        if alert.number == lt::fault::NOT_FOUND {
                             if let Some(entry) = t.plan.iter_mut().find(|p| p.index == index) {
                                 entry.part = false;
                             }
@@ -1443,7 +1783,8 @@ impl Engine {
         t.rec.length = meta.total_size.max(0) as u64;
         t.rec.piece_length = meta.piece_length.max(0) as u64;
         t.rec.piece_count = meta.num_pieces.max(0) as u64;
-        if !bytes.is_empty() {
+        // A .torrent merged in is kept as it came: more is in it than the session has.
+        if !bytes.is_empty() && t.rec.torrent_file.is_none() {
             t.rec.torrent_file = Some(B64.encode(&bytes));
         }
         if t.rec.info_hash.is_none() && !meta.info_hash.is_empty() {
@@ -1500,6 +1841,36 @@ impl Engine {
             }
         }
         self.store.flush();
+    }
+}
+
+/// Appends what is not in the list yet, and returns it.
+fn add_missing(list: &mut Option<Vec<String>>, more: &[String]) -> Vec<String> {
+    let mut added: Vec<String> = Vec::new();
+    for url in more {
+        if !added.contains(url) && !list.iter().flatten().any(|u| u == url) {
+            added.push(url.clone());
+        }
+    }
+    if !added.is_empty() {
+        list.get_or_insert_default().extend(added.iter().cloned());
+    }
+    added
+}
+
+fn file_snaps(meta: &lt::MetaInfo) -> Vec<FileSnap> {
+    meta.files
+        .iter()
+        .map(|f| FileSnap { name: f.name.clone(), path: f.path.clone(), length: f.size.max(0) as u64, downloaded: 0, progress: 0.0 })
+        .collect()
+}
+
+fn torrent_meta(meta: &lt::MetaInfo) -> TorrentMeta {
+    TorrentMeta {
+        comment: meta.comment.clone(),
+        created_by: meta.creator.clone(),
+        created_on: meta.created * 1000,
+        private: meta.private_flag,
     }
 }
 

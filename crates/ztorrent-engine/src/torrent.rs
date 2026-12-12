@@ -3,10 +3,14 @@
 
 use crate::paths::safe_join;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use ztorrent_core::{State, TorrentRecord};
 use ztorrent_lt_sys::{FileEntry, Status};
 
 pub const PART_SUFFIX: &str = ".part";
+
+/// How long a torrent stopped by a full disk waits before its disk is looked at.
+pub const RETRY_WAIT: Duration = Duration::from_secs(30);
 
 /// Where one file is being written: its final name, and whether it is still
 /// parked under `<name>.part`.
@@ -23,6 +27,14 @@ pub struct Torrent {
     pub handle: Option<u64>,
     pub want_start: bool,
     pub error: Option<String>,
+    /// A `fault` from libtorrent, while the torrent is stopped by one.
+    pub fault: i64,
+    /// When a torrent stopped by a full disk is looked at next, and how long to
+    /// wait after that if it fails again.
+    pub retry_at: Option<Instant>,
+    pub retry_wait: Duration,
+    /// Hash what is on disk the next time this starts, whatever the resume data says.
+    pub verify: bool,
     pub plan: Vec<PartEntry>,
     pub pending_renames: usize,
     pub renamed: usize,
@@ -46,6 +58,10 @@ impl Torrent {
             handle: None,
             want_start: false,
             error: None,
+            fault: 0,
+            retry_at: None,
+            retry_wait: RETRY_WAIT,
+            verify: false,
             plan: Vec::new(),
             pending_renames: 0,
             renamed: 0,
@@ -128,6 +144,10 @@ impl Torrent {
         if s.paused && !self.rechecking {
             return State::Paused;
         }
+        // Not writing is not downloading, whatever libtorrent calls the state.
+        if s.upload_mode {
+            return State::Error;
+        }
         if self.rechecking || s.state == CHECKING_FILES || s.state == CHECKING_RESUME_DATA {
             return State::Checking;
         }
@@ -142,11 +162,23 @@ impl Torrent {
     }
 
     pub fn error_text(&self) -> Option<String> {
-        if self.handle.is_some() && !self.status.error.is_empty() {
-            Some(self.status.error.clone())
-        } else {
-            self.error.clone()
+        // The engine's own words first; libtorrent's are the bare system message.
+        self.error.clone().or_else(|| (self.handle.is_some() && !self.status.error.is_empty()).then(|| self.status.error.clone()))
+    }
+
+    /// The state to come back in. A torrent held because its interface is down
+    /// reads as paused, but nobody paused it, and it is not to stay that way.
+    pub fn saved_state(&self) -> State {
+        match self.state() {
+            State::Paused if self.want_start => State::Queued,
+            s => s,
         }
+    }
+
+    pub fn clear_error(&mut self) {
+        self.error = None;
+        self.fault = 0;
+        self.retry_at = None;
     }
 
     pub fn priority(&self, index: usize) -> u8 {

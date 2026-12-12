@@ -2,6 +2,7 @@
 #include "ztorrent-lt-sys/src/lib.rs.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <filesystem>
 #include <sstream>
@@ -46,6 +47,20 @@ std::string info_hash_of(lt::info_hash_t const& ih) {
     std::ostringstream out;
     out << ih.v2;
     return out.str();
+}
+
+// The numbers are the `fault` module in lib.rs.
+std::int64_t fault_of(lt::error_code const& ec) {
+    namespace errc = boost::system::errc;
+#ifdef EDQUOT
+    if (ec == lt::error_code(EDQUOT, boost::system::system_category())) return 1;
+#endif
+    if (ec == errc::no_space_on_device) return 1;
+    if (ec == errc::no_such_file_or_directory || ec == errc::not_a_directory || ec == errc::no_such_device
+        || ec == errc::no_such_device_or_address) return 2;
+    if (ec == errc::permission_denied || ec == errc::operation_not_permitted || ec == errc::read_only_file_system) return 3;
+    if (ec == errc::file_too_large) return 4;
+    return 0;
 }
 
 bool is_udp(std::string const& url) {
@@ -105,6 +120,11 @@ lt::settings_pack make_pack(SessionConfig const& c) {
         p.set_str(lt::settings_pack::handshake_client_version, std::string(c.user_agent));
     }
     if (!c.peer_fingerprint.empty()) p.set_str(lt::settings_pack::peer_fingerprint, std::string(c.peer_fingerprint));
+
+    // A tracker merged in from another copy of the torrent sits in a tier of its
+    // own. By default only the first tier that answers is used, which would leave
+    // it a spare; every tier is announced to, so it brings its peers.
+    p.set_bool(lt::settings_pack::announce_to_all_tiers, true);
 
     // The queue is ztorrent's own; libtorrent's automatic management is never used.
     p.set_int(lt::settings_pack::active_downloads, -1);
@@ -196,21 +216,58 @@ std::uint64_t Session::add(AddParams const& p) {
         from_resume = !ec && (atp.ti || atp.info_hashes.has_v1() || atp.info_hashes.has_v2());
         if (!from_resume) atp = lt::add_torrent_params{};
     }
-    if (!from_resume) {
+    auto load = [&p] {
+        lt::load_torrent_limits limits;
+        limits.max_buffer_size = MAX_TORRENT_BYTES;
+        return lt::load_torrent_buffer(
+            {reinterpret_cast<char const*>(p.torrent.data()), static_cast<std::ptrdiff_t>(p.torrent.size())}, limits);
+    };
+    if (from_resume) {
+        // Saved while this was still a magnet, and a .torrent has turned up since.
+        if (!atp.ti && !p.torrent.empty()) atp.ti = load().ti;
+        // The names are from when the resume data was written. A file finished
+        // after that has lost its .part since, so the caller's look at the disk
+        // wins: the old name would not be found and the data fetched again.
+        for (auto& entry : atp.renamed_files) {
+            std::string& name = entry.second;
+            if (name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) name.resize(name.size() - 5);
+        }
+        // What went wrong last time is not carried into this run. libtorrent
+        // saves that it stopped writing (a full disk) and only takes it back for
+        // torrents it manages itself, which none of these are: a torrent loaded
+        // with this set says it is downloading and never asks for a piece.
+        atp.flags &= ~lt::torrent_flags::upload_mode;
+    } else {
         if (!p.torrent.empty()) {
-            lt::load_torrent_limits limits;
-            limits.max_buffer_size = MAX_TORRENT_BYTES;
-            atp = lt::load_torrent_buffer(
-                {reinterpret_cast<char const*>(p.torrent.data()), static_cast<std::ptrdiff_t>(p.torrent.size())},
-                limits);
+            atp = load();
         } else if (!p.magnet.empty()) {
             atp = lt::parse_magnet_uri(std::string(p.magnet));
         } else {
             throw std::runtime_error("No torrent data");
         }
-        for (auto const& r : p.renamed) {
-            atp.renamed_files[lt::file_index_t(r.index)] = std::string(r.path);
-        }
+    }
+    for (auto const& r : p.renamed) {
+        atp.renamed_files[lt::file_index_t(r.index)] = std::string(r.path);
+    }
+    if (p.verify) {
+        atp.have_pieces.clear();
+        atp.verified_pieces.clear();
+        atp.unfinished_pieces.clear();
+        atp.flags &= ~lt::torrent_flags::seed_mode;
+    }
+
+    atp.tracker_tiers.resize(atp.trackers.size(), 0);
+    int tier = atp.tracker_tiers.empty() ? 0 : *std::max_element(atp.tracker_tiers.begin(), atp.tracker_tiers.end()) + 1;
+    for (auto const& t : p.trackers) {
+        std::string url(t);
+        if (std::find(atp.trackers.begin(), atp.trackers.end(), url) != atp.trackers.end()) continue;
+        atp.trackers.push_back(std::move(url));
+        atp.tracker_tiers.push_back(std::min(tier++, 255));
+    }
+    for (auto const& u : p.url_seeds) {
+        std::string url(u);
+        if (std::find(atp.url_seeds.begin(), atp.url_seeds.end(), url) == atp.url_seeds.end())
+            atp.url_seeds.push_back(std::move(url));
     }
 
     atp.save_path = std::string(p.save_path);
@@ -231,7 +288,8 @@ std::uint64_t Session::add(AddParams const& p) {
         atp.tracker_tiers = std::move(tiers);
     }
 
-    atp.flags &= ~(lt::torrent_flags::auto_managed | lt::torrent_flags::duplicate_is_error);
+    atp.flags &= ~(lt::torrent_flags::auto_managed | lt::torrent_flags::duplicate_is_error
+        | lt::torrent_flags::stop_when_ready);
     if (p.paused) atp.flags |= lt::torrent_flags::paused;
     else atp.flags &= ~lt::torrent_flags::paused;
     if (p.sequential) atp.flags |= lt::torrent_flags::sequential_download;
@@ -267,8 +325,23 @@ void Session::resume(std::uint64_t handle) const {
     if (auto h = find(handle)) h->resume();
 }
 
-void Session::recheck(std::uint64_t handle) const {
-    if (auto h = find(handle)) h->force_recheck();
+void Session::recover(std::uint64_t handle) const {
+    auto h = find(handle);
+    if (!h) return;
+    h->clear_error();
+    h->unset_flags(lt::torrent_flags::upload_mode);
+}
+
+void Session::recheck(std::uint64_t handle, bool hold) const {
+    auto h = find(handle);
+    if (!h) return;
+    h->unset_flags(lt::torrent_flags::upload_mode);
+    h->force_recheck();
+    // A paused torrent is not checked either: it would sit at "checking" until
+    // someone started it. It runs for the check alone and pauses itself after,
+    // connecting to nobody in between.
+    if (hold) h->set_flags(lt::torrent_flags::stop_when_ready);
+    h->resume();
 }
 
 void Session::reannounce(std::uint64_t handle) const {
@@ -296,8 +369,28 @@ void Session::set_max_uploads(std::uint64_t handle, std::int32_t slots) const {
 bool Session::add_tracker(std::uint64_t handle, rust::Str url) const {
     auto h = find(handle);
     if (!h) return false;
-    h->add_tracker(lt::announce_entry(std::string(url)));
+    lt::announce_entry entry{std::string(url)};
+    int tier = 0;
+    for (auto const& ae : h->trackers()) tier = std::max(tier, static_cast<int>(ae.tier) + 1);
+    entry.tier = static_cast<std::uint8_t>(std::min(tier, 255));
+    h->add_tracker(entry);
     return true;
+}
+
+void Session::add_url_seed(std::uint64_t handle, rust::Str url) const {
+    if (auto h = find(handle)) h->add_url_seed(std::string(url));
+}
+
+bool Session::set_metadata(std::uint64_t handle, rust::Slice<std::uint8_t const> torrent) const {
+    auto h = find(handle);
+    if (!h) return false;
+    lt::load_torrent_limits limits;
+    limits.max_buffer_size = MAX_TORRENT_BYTES;
+    auto atp = lt::load_torrent_buffer(
+        {reinterpret_cast<char const*>(torrent.data()), static_cast<std::ptrdiff_t>(torrent.size())}, limits);
+    if (!atp.ti) return false;
+    auto section = atp.ti->info_section();
+    return h->set_metadata({section.data(), static_cast<std::ptrdiff_t>(section.size())});
 }
 
 void Session::connect_peer(std::uint64_t handle, rust::Str ip, std::uint16_t port) const {
@@ -345,6 +438,7 @@ Status Session::status(std::uint64_t handle) const {
     s.list_seeds = st.list_seeds;
     s.list_peers = st.list_peers;
     s.distributed_copies = st.distributed_copies;
+    s.upload_mode = static_cast<bool>(st.flags & lt::torrent_flags::upload_mode);
     if (st.errc) s.error = st.errc.message();
     s.name = st.name;
     return s;
@@ -534,9 +628,10 @@ rust::Vec<Alert> Session::pop_alerts() {
         } else if (auto* x = lt::alert_cast<lt::torrent_finished_alert>(a)) {
             push(AlertKind::TorrentFinished, &x->handle);
         } else if (auto* x = lt::alert_cast<lt::torrent_error_alert>(a)) {
-            push(AlertKind::TorrentError, &x->handle, x->error.message());
+            push(AlertKind::TorrentError, &x->handle, x->error.message(), -1, fault_of(x->error));
         } else if (auto* x = lt::alert_cast<lt::file_error_alert>(a)) {
-            push(AlertKind::FileError, &x->handle, x->error.message() + " (" + x->filename() + ")");
+            push(AlertKind::FileError, &x->handle, x->error.message() + " (" + x->filename() + ")", -1,
+                fault_of(x->error));
         } else if (auto* x = lt::alert_cast<lt::save_resume_data_alert>(a)) {
             Alert r{AlertKind::ResumeData, id_of(x->handle), -1, 0, rust::String(), rust::Vec<std::uint8_t>()};
             auto buf = lt::write_resume_data_buf(x->params);
@@ -548,7 +643,10 @@ rust::Vec<Alert> Session::pop_alerts() {
         } else if (auto* x = lt::alert_cast<lt::file_renamed_alert>(a)) {
             push(AlertKind::FileRenamed, &x->handle, x->new_name(), static_cast<int>(x->index));
         } else if (auto* x = lt::alert_cast<lt::file_rename_failed_alert>(a)) {
-            push(AlertKind::FileRenameFailed, &x->handle, x->error.message(), static_cast<int>(x->index));
+            push(AlertKind::FileRenameFailed, &x->handle, x->error.message(), static_cast<int>(x->index),
+                fault_of(x->error));
+        } else if (auto* x = lt::alert_cast<lt::fastresume_rejected_alert>(a)) {
+            push(AlertKind::ResumeRejected, &x->handle, x->error.message());
         } else if (auto* x = lt::alert_cast<lt::torrent_checked_alert>(a)) {
             push(AlertKind::TorrentChecked, &x->handle);
         } else if (auto* x = lt::alert_cast<lt::listen_succeeded_alert>(a)) {
@@ -597,6 +695,16 @@ void Session::reopen_network_sockets() {
 
 // ------------------------------------------------------------------ helpers
 
+std::int64_t free_space(rust::Str path) {
+    namespace fs = std::filesystem;
+    auto dir = fs::u8path(std::string(path));
+    std::error_code ec;
+    // A folder not made yet: the disk it would be on is the one above it.
+    while (!fs::exists(dir, ec) && dir.has_parent_path() && dir.parent_path() != dir) dir = dir.parent_path();
+    auto space = fs::space(dir, ec);
+    return ec ? -1 : static_cast<std::int64_t>(space.available);
+}
+
 MetaInfo inspect_buffer(rust::Slice<std::uint8_t const> buffer) {
     lt::load_torrent_limits limits;
     limits.max_buffer_size = MAX_TORRENT_BYTES;
@@ -628,6 +736,10 @@ MetaInfo inspect_magnet(rust::Str uri) {
     m.info_hash = info_hash_of(atp.info_hashes);
     for (auto const& t : atp.trackers) m.trackers.push_back(rust::String(t));
     for (auto const& u : atp.url_seeds) m.url_seeds.push_back(rust::String(u));
+    for (auto const& ep : atp.peers) {
+        auto ip = ep.address().to_string();
+        m.peers.push_back(rust::String((ep.address().is_v6() ? "[" + ip + "]" : ip) + ":" + std::to_string(ep.port())));
+    }
     return m;
 }
 

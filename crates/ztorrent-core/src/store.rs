@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 pub const STATE_FILE: &str = "ztorrent-state.json";
 const DEBOUNCE: Duration = Duration::from_millis(400);
+const RETRY: Duration = Duration::from_secs(5);
 
 /// Seals and opens secrets. The app's implementation is the operating system's
 /// credential store; tests use a stand-in; with none at all, secrets stay in
@@ -60,6 +61,8 @@ pub struct Store {
     /// The file was there but could be neither read nor set aside: nothing is
     /// written over it this run, so the library in it is not lost.
     keep_file: bool,
+    /// Why the last write failed, until one succeeds.
+    pub save_error: Option<String>,
 }
 
 impl Store {
@@ -68,7 +71,7 @@ impl Store {
         let file = dir.join(STATE_FILE);
         let tmp = dir.join(format!("{STATE_FILE}.tmp"));
         let legacy_file = find_legacy(&dir, &file);
-        let mut store = Store { dir, file, tmp, legacy_file, data: StateData::default(), secrets, dirty_since: None, keep_file: false };
+        let mut store = Store { dir, file, tmp, legacy_file, data: StateData::default(), secrets, dirty_since: None, keep_file: false, save_error: None };
         store.data = store.read();
         store
     }
@@ -227,7 +230,11 @@ impl Store {
         }
         if let Err(err) = self.write_atomically() {
             eprintln!("[store] save failed: {err}");
+            // Still unsaved, so still dirty: a full disk must not cost the change.
+            self.dirty_since = Some(Instant::now() + RETRY);
+            self.save_error = Some(err.to_string());
         } else {
+            self.save_error = None;
             // From here on the file of our own is the one to read.
             self.legacy_file = None;
         }

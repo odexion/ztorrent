@@ -52,6 +52,12 @@ pub mod ffi {
         pub disable_pex: bool,
         pub strip_udp_trackers: bool,
         pub max_uploads: i32,
+        /// Announce URLs and web seeds the torrent should have on top of those in
+        /// its own file or resume data. Ones already there are left as they are.
+        pub trackers: Vec<String>,
+        pub url_seeds: Vec<String>,
+        /// Forget which pieces the resume data claims and hash what is on disk.
+        pub verify: bool,
     }
 
     #[derive(Clone, Debug, Default)]
@@ -78,6 +84,9 @@ pub mod ffi {
         pub list_seeds: i32,
         pub list_peers: i32,
         pub distributed_copies: f32,
+        /// A write failed (a full disk, a read-only folder) and libtorrent stopped
+        /// downloading. It stays that way until `recover` is called.
+        pub upload_mode: bool,
         pub error: String,
         pub name: String,
     }
@@ -142,6 +151,8 @@ pub mod ffi {
         pub total_size: i64,
         pub trackers: Vec<String>,
         pub url_seeds: Vec<String>,
+        /// `ip:port` of peers a magnet link names (x.pe).
+        pub peers: Vec<String>,
         pub files: Vec<FileEntry>,
     }
 
@@ -157,6 +168,8 @@ pub mod ffi {
         FileRenamed = 7,
         FileRenameFailed = 8,
         TorrentChecked = 9,
+        /// What is on disk does not match the resume data; a full check follows.
+        ResumeRejected = 10,
         ListenSucceeded = 12,
         ListenFailed = 13,
         TorrentRemoved = 14,
@@ -172,6 +185,7 @@ pub mod ffi {
         /// 0 when the alert has no torrent, or the torrent is already gone.
         pub handle: u64,
         pub index: i32,
+        /// A port for ListenSucceeded; a `fault` for the disk errors.
         pub number: i64,
         pub message: String,
         pub data: Vec<u8>,
@@ -208,12 +222,18 @@ pub mod ffi {
         fn remove(self: Pin<&mut Session>, handle: u64, delete_files: bool) -> bool;
         fn pause(self: &Session, handle: u64);
         fn resume(self: &Session, handle: u64);
-        fn recheck(self: &Session, handle: u64);
+        /// Clears a disk error and lets the torrent write again.
+        fn recover(self: &Session, handle: u64);
+        /// Hashes everything on disk. `hold` leaves the torrent paused afterwards.
+        fn recheck(self: &Session, handle: u64, hold: bool);
         fn reannounce(self: &Session, handle: u64);
         fn set_sequential(self: &Session, handle: u64, on: bool);
         fn set_file_priority(self: &Session, handle: u64, index: i32, priority: u8);
         fn set_max_uploads(self: &Session, handle: u64, slots: i32);
         fn add_tracker(self: &Session, handle: u64, url: &str) -> bool;
+        fn add_url_seed(self: &Session, handle: u64, url: &str);
+        /// Gives a magnet that has no metadata yet the metadata in a .torrent.
+        fn set_metadata(self: &Session, handle: u64, torrent: &[u8]) -> Result<bool>;
         fn connect_peer(self: &Session, handle: u64, ip: &str, port: u16) -> Result<()>;
         fn rename_file(self: &Session, handle: u64, index: i32, path: &str);
         fn save_resume_data(self: &Session, handle: u64) -> bool;
@@ -235,6 +255,8 @@ pub mod ffi {
         fn listen_port(self: &Session) -> u16;
         fn reopen_network_sockets(self: Pin<&mut Session>);
 
+        /// Bytes free for this user where `path` is, or would be; -1 if unknown.
+        fn free_space(path: &str) -> i64;
         fn inspect_buffer(buffer: &[u8]) -> Result<MetaInfo>;
         fn inspect_magnet(uri: &str) -> Result<MetaInfo>;
         fn create_torrent(params: &CreateParams, sink: &ProgressSink) -> Result<Vec<u8>>;
@@ -263,6 +285,16 @@ pub fn lt_priority(p: u8) -> u8 {
         2 => 7,
         _ => 4,
     }
+}
+
+/// Why the disk refused, as `Alert::number` carries it for FileError,
+/// TorrentError and FileRenameFailed.
+pub mod fault {
+    pub const OTHER: i64 = 0;
+    pub const DISK_FULL: i64 = 1;
+    pub const NOT_FOUND: i64 = 2;
+    pub const NO_PERMISSION: i64 = 3;
+    pub const FILE_TOO_LARGE: i64 = 4;
 }
 
 /// libtorrent torrent_status::state_t

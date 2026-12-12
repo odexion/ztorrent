@@ -271,6 +271,8 @@ jobs:
       contents: write
 
     steps:
+      # For CHANGELOG.md. First, since a checkout empties the folder.
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -292,7 +294,9 @@ jobs:
         env:
           SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
-          cat > notes.md <<'EOF'
+          # This version's section of CHANGELOG.md leads, when it has one.
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on=($2==v); if(on){print "## What'"'"'s new"; next}} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
           ## Install
 
           macOS and Linux, in one line:

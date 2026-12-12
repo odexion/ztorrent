@@ -589,9 +589,16 @@ impl AddSheet {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok(AddOutcome::Duplicate(_)) => {
-                        this.error = Some("This torrent is already in the list.".into())
+                    // Nothing to do here any more, so the sheet goes and what
+                    // became of the torrent is said over the list.
+                    Ok(AddOutcome::Merged(merged)) if merged.gained() => {
+                        window.close_dialog(cx);
+                        window.push_notification(
+                            gpui_component::notification::Notification::success(merged.describe()),
+                            cx,
+                        );
                     }
+                    Ok(AddOutcome::Merged(merged)) => this.error = Some(merged.describe()),
                     Err(err) => this.error = Some(err),
                     Ok(AddOutcome::Added(_)) => {
                         // Remember where it went, so the next torrent is offered the same folder.
@@ -1591,7 +1598,7 @@ impl SearchSheet {
                 for (link, outcome) in links.iter().zip(outcomes) {
                     match outcome {
                         Ok(AddOutcome::Added(_)) => added += 1,
-                        Ok(AddOutcome::Duplicate(_)) => already += 1,
+                        Ok(AddOutcome::Merged(_)) => already += 1,
                         Err(err) => {
                             let title = this
                                 .results
@@ -3660,7 +3667,7 @@ impl Render for PrefsSheet {
                     &p,
                     "Notifications",
                     div()
-                        .child(self.check(cx, "notifyOnComplete", "Show a notification when a download finishes", false))
+                        .child(self.check(cx, "notifyOnComplete", "Show a notification when a download finishes or stops on an error", false))
                         .child(self.check(cx, "confirmOnDelete", "Confirm before removing a torrent", false))
                         .child(self.check(cx, "showSpeedInDock", "Show download progress on the Dock icon", false)),
                 ))

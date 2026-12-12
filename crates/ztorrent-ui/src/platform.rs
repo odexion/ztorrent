@@ -66,6 +66,26 @@ pub fn notify_complete(id: &str, name: &str, cx: &App) {
     });
 }
 
+/// Torrents that stopped on an error. One notification however many there are: a
+/// drive that goes away stops every torrent on it.
+pub fn notify_problems(problems: &[ztorrent_core::command::Problem], cx: &App) {
+    let (tag, title, body) = match problems {
+        [] => return,
+        [p] => (format!("problem:{}", p.id), "Torrent stopped".to_string(), format!("{}: {}", p.name, p.message)),
+        [first, ..] => (
+            "problem".to_string(),
+            format!("{} torrents stopped", problems.len()),
+            format!("{}: {}", first.name, first.message),
+        ),
+    };
+    cx.show_system_notification(SystemNotification {
+        tag: tag.into(),
+        title: title.into(),
+        body: body.into(),
+        actions: Vec::new(),
+    });
+}
+
 /// Keeps Launch Services pointed at this copy of the app, and hands it magnet
 /// links when it already opens .torrent files. Off the main thread: neither
 /// needs the window, and registration can take a moment.

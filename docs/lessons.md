@@ -308,6 +308,18 @@ did not: `dial()` calling the `net.connect` it had itself patched, and closing t
 inbound listeners before the client reached `listening` — which is what releases every
 torrent into discovery, so it would have stalled all of them.
 
+**A library's error state can outlive the error.** On a failed write libtorrent puts the
+torrent in upload-only mode and leaves the state at "downloading". Only torrents it manages
+itself are ever let out of that, and the flag is saved in the resume data -- so after a full
+disk a torrent looked busy, fetched nothing, and no restart helped until it was removed and
+added again. Read such flags into the state shown, clear them on Start and on load, and
+test with a disk that really fills (`ZTORRENT_SMALL_DISK`, in `tests/trouble.rs`).
+
+**An open file does not notice being moved.** Reads and writes go on against the old handle,
+so a moved download seeds happily until the next launch, which finds nothing and quietly
+fetches it all again. The engine looks for the files itself, before starting a torrent and
+every ten seconds while it runs.
+
 ---
 
 ## 7. Platform grit

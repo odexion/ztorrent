@@ -56,7 +56,8 @@ Node and shell — there is no npm install here.
 `.github/workflows/native.yml` tests every push on macOS, Linux and Windows. Run
 it by hand to build all eight installers as artifacts (macOS arm64 and x64,
 Windows x64 and arm64, and an AppImage and `.deb` each for Linux x86_64 and
-arm64). Push a tag to publish them:
+arm64). Give the version a section in `CHANGELOG.md`, which opens the release
+notes, then push a tag to publish them:
 
 ```bash
 git tag v0.5.3 && git push origin v0.5.3

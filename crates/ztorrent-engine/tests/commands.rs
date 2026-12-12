@@ -51,11 +51,12 @@ struct Watch<'a> {
     settings: Option<Settings>,
     library: Option<(Vec<String>, LabelStyles)>,
     completed: Vec<String>,
+    problems: Vec<Problem>,
 }
 
 impl<'a> Watch<'a> {
     fn new(h: &'a EngineHandle) -> Self {
-        Watch { h, log: vec![], settings: None, library: None, completed: vec![] }
+        Watch { h, log: vec![], settings: None, library: None, completed: vec![], problems: vec![] }
     }
 
     fn until(&mut self, what: &str, secs: u64, mut f: impl FnMut(&[Row], &Option<Box<Details>>, &Globals, &Self) -> bool) -> (Vec<Row>, Option<Box<Details>>) {
@@ -71,6 +72,7 @@ impl<'a> Watch<'a> {
                 Ok(Event::SettingsChanged(s)) => self.settings = Some(s),
                 Ok(Event::LibraryChanged { labels, label_styles }) => self.library = Some((labels, label_styles)),
                 Ok(Event::Complete { name, .. }) => self.completed.push(name),
+                Ok(Event::Problems(p)) => self.problems.extend(p),
                 Err(_) => {}
             }
         }
@@ -159,8 +161,8 @@ fn inspect_and_add_every_kind_of_source() {
     // Added from a URL, then the same torrent from a file is a duplicate.
     let from_url = added(ask(&h, |r| Command::Add { source: TorrentSource::Url(format!("http://127.0.0.1:{port}/x.torrent")), options: AddOptions { paused: true, ..Default::default() }, reply: Some(r) }));
     let dup = ask(&h, |r| Command::Add { source: TorrentSource::Path(sample.clone()), options: AddOptions::default(), reply: Some(r) });
-    assert_eq!(dup, Ok(AddOutcome::Duplicate(from_url.clone())));
-    w.wait_log("\"Sintel\" is already in the list.", 5);
+    assert!(matches!(&dup, Ok(AddOutcome::Merged(m)) if m.id == from_url && !m.gained()), "{dup:?}");
+    w.wait_log("\"Sintel\" is already in the list, with nothing new", 5);
 
     // A magnet with no metadata yet, paused, with a label: named as the sheet names it.
     let hash = "0123456789abcdef0123456789abcdef01234567";

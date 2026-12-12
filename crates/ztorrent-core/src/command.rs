@@ -58,7 +58,50 @@ pub struct AddOptions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddOutcome {
     Added(String),
-    Duplicate(String),
+    /// Already in the list; what this copy of it had to add went to the one there.
+    Merged(Merged),
+}
+
+/// What an existing torrent gained from being added again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Merged {
+    pub id: String,
+    pub name: String,
+    pub trackers: usize,
+    pub web_seeds: usize,
+    pub peers: usize,
+    /// It was a magnet still looking for its metadata, and this copy had it.
+    pub metadata: bool,
+    /// A private torrent keeps to its own trackers, so nothing is merged into it.
+    pub private: bool,
+}
+
+impl Merged {
+    pub fn gained(&self) -> bool {
+        self.trackers + self.web_seeds + self.peers > 0 || self.metadata
+    }
+
+    pub fn describe(&self) -> String {
+        let name = &self.name;
+        if self.private {
+            return format!("\"{name}\" is already in the list. It is private, so no trackers were added to it.");
+        }
+        let count = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
+        let parts: Vec<String> = [
+            count(self.trackers, "tracker"),
+            count(self.web_seeds, "web seed"),
+            count(self.peers, "peer"),
+            self.metadata.then(|| "its metadata".to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        match parts.split_last() {
+            None => format!("\"{name}\" is already in the list, with nothing new to add to it."),
+            Some((only, [])) => format!("\"{name}\" is already in the list. Added {only} to it."),
+            Some((last, rest)) => format!("\"{name}\" is already in the list. Added {} and {last} to it.", rest.join(", ")),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -139,6 +182,9 @@ pub enum Command {
     Stop(Vec<String>),
     Recheck(Vec<String>),
     Remove { ids: Vec<String>, delete_data: bool },
+    /// The torrents' files are in `folder` now. Looks for them there first, and
+    /// moves nothing.
+    SetLocation { ids: Vec<String>, folder: PathBuf, reply: Reply<Relocated> },
     MoveQueue { id: String, delta: i32 },
     /// Adds `label` to each torrent; an empty label takes all of them off.
     SetLabel { ids: Vec<String>, label: String },
@@ -164,6 +210,15 @@ pub struct ResolvedPath {
     pub save_path: PathBuf,
 }
 
+/// How pointing torrents at another folder went.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Relocated {
+    /// Names of the torrents that use the folder now.
+    pub done: Vec<String>,
+    /// Why each of the others was left as it was.
+    pub refused: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Event {
     Tick { rows: Vec<Row>, globals: Globals, details: Option<Box<Details>> },
@@ -172,11 +227,31 @@ pub enum Event {
     LibraryChanged { labels: Vec<String>, label_styles: LabelStyles },
     SettingsChanged(Settings),
     Complete { id: String, name: String, path: String },
+    /// Torrents that stopped on an error since the last tick. Together, since a
+    /// drive that goes away takes every torrent on it at once.
+    Problems(Vec<Problem>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Problem {
+    pub id: String,
+    pub name: String,
+    pub message: String,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_a_second_copy_added() {
+        let m = Merged { name: "X".into(), ..Default::default() };
+        assert!(!m.gained());
+        assert_eq!(m.describe(), "\"X\" is already in the list, with nothing new to add to it.");
+        let m = Merged { trackers: 2, web_seeds: 1, metadata: true, ..m };
+        assert!(m.gained());
+        assert_eq!(m.describe(), "\"X\" is already in the list. Added 2 trackers, 1 web seed and its metadata to it.");
+    }
 
     #[test]
     fn classifies_sources() {

@@ -9,6 +9,7 @@ use gpui::*;
 use gpui_component::WindowExt as _;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::native_menu::NativeMenu;
+use gpui_component::notification::Notification;
 use std::path::PathBuf;
 use ztorrent_core::command::{Bootstrap, Command, TorrentSource};
 use ztorrent_core::settings::patch;
@@ -220,6 +221,11 @@ impl Workspace {
             Event::Complete { id, name, .. } => {
                 if self.state.settings.notify_on_complete {
                     crate::platform::notify_complete(&id, &name, cx);
+                }
+            }
+            Event::Problems(problems) => {
+                if self.state.settings.notify_on_complete {
+                    crate::platform::notify_problems(&problems, cx);
                 }
             }
         }
@@ -467,6 +473,7 @@ impl Workspace {
             Box::new(RevealFolder),
             single,
         );
+        menu = menu.menu("Set Location…", Box::new(SetLocation));
         menu = item(menu, "Copy Magnet URI", Box::new(CopyMagnet), single);
         menu = item(menu, "Save .torrent As…", Box::new(SaveTorrentAs), single).separator();
         menu = item(menu, "Properties…", Box::new(Properties), single);
@@ -488,7 +495,9 @@ impl Workspace {
         let ids = self.ids();
         let cmd = if matches!(
             r.state,
-            ztorrent_core::State::Paused | ztorrent_core::State::Stopped
+            ztorrent_core::State::Paused
+                | ztorrent_core::State::Stopped
+                | ztorrent_core::State::Error
         ) {
             Command::Start(ids)
         } else {
@@ -497,23 +506,35 @@ impl Workspace {
         send(cx, cmd);
     }
 
-    pub fn reveal_selected(&mut self, cx: &mut Context<Self>) {
+    pub fn reveal_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.single() {
-            self.reveal(id, None, cx);
+            self.reveal(id, None, window, cx);
         }
     }
 
     /// Reveals a torrent's content, or one file of it. A path that is not there
     /// yet reveals the save folder instead.
-    pub fn reveal(&mut self, id: String, file: Option<usize>, cx: &mut Context<Self>) {
+    pub fn reveal(
+        &mut self,
+        id: String,
+        file: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rx = ask(cx, |reply| Command::ResolvePath { id, file, reply });
-        cx.spawn(async move |_, cx| {
+        cx.spawn_in(window, async move |_, cx| {
             if let Ok(Some(resolved)) = rx.await {
-                let _ = cx.update(|cx| {
+                let _ = cx.update(|window, cx| {
                     if resolved.exists {
                         cx.reveal_path(&resolved.target)
-                    } else {
+                    } else if resolved.save_path.exists() {
                         cx.open_with_system(&resolved.save_path)
+                    } else {
+                        let message = format!(
+                            "Folder not found: {}. It was moved or deleted, or its drive is not connected.",
+                            resolved.save_path.display()
+                        );
+                        window.push_notification(Notification::warning(message), cx);
                     }
                 });
             }
@@ -541,6 +562,13 @@ impl Workspace {
         cx.spawn_in(window, async move |_, cx| {
             let Ok(Some(resolved)) = rx.await else { return };
             if !resolved.exists {
+                let _ = cx.update(|window, cx| {
+                    let message = format!(
+                        "Not found: {}. It has not been downloaded yet, or it was moved, renamed or deleted.",
+                        resolved.target.display()
+                    );
+                    window.push_notification(Notification::warning(message), cx);
+                });
                 return;
             }
             let target = resolved.target;
@@ -916,7 +944,15 @@ impl Render for Workspace {
                     cx.write_to_clipboard(ClipboardItem::new_string(m));
                 }
             }))
-            .on_action(cx.listener(|this, _: &RevealFolder, _, cx| this.reveal_selected(cx)))
+            .on_action(cx.listener(|this, _: &RevealFolder, window, cx| this.reveal_selected(window, cx)))
+            .on_action(cx.listener(|this, _: &SetLocation, window, cx| {
+                let ids = this.ids();
+                let Some(row) = this.state.first_selected() else { return };
+                let dialog = crate::dialogs::panel("Where are the files now?", &row.save_path);
+                crate::dialogs::pick(window, cx, crate::dialogs::Pick::Folder, dialog, move |paths, window, cx| {
+                    set_location(ids.clone(), paths[0].clone(), window, cx);
+                });
+            }))
             .on_action(cx.listener(|this, _: &SaveTorrentAs, window, cx| {
                 let Some(r) = this.single().and_then(|id| this.state.row(&id).cloned()) else { return };
                 let dialog = rfd::AsyncFileDialog::new().set_file_name(format!("{}.torrent", r.name)).add_filter("Torrent Files", &["torrent"]);
@@ -1010,9 +1046,9 @@ impl Render for Workspace {
                     this.open_file(id, a.index, false, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, a: &RevealFile, _, cx| {
+            .on_action(cx.listener(|this, a: &RevealFile, window, cx| {
                 if let Some(id) = this.state.selection.first().cloned() {
-                    this.reveal(id, Some(a.index), cx);
+                    this.reveal(id, Some(a.index), window, cx);
                 }
             }))
             .on_action(cx.listener(|_, a: &CopyText, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(a.text.clone()))))
@@ -1086,6 +1122,31 @@ pub fn reveal_label() -> &'static str {
 /// exception -- its Add sheet stacks rather than being dropped.
 fn sheet_up(window: &mut Window, cx: &mut App) -> bool {
     window.has_active_dialog(cx)
+}
+
+/// Points torrents at the folder their files are in now, and says which of them
+/// were not found there.
+pub(crate) fn set_location(ids: Vec<String>, folder: PathBuf, window: &mut Window, cx: &mut App) {
+    let rx = ask(cx, |reply| Command::SetLocation { ids, folder, reply });
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(result) = rx.await else { return };
+            let _ = cx.update(|window, cx| {
+                let done = match &result.done[..] {
+                    [] => None,
+                    [name] => Some(format!("\"{name}\" uses that folder now.")),
+                    names => Some(format!("{} torrents use that folder now.", names.len())),
+                };
+                if let Some(message) = done {
+                    window.push_notification(Notification::success(message), cx);
+                }
+                if let [first, rest @ ..] = &result.refused[..] {
+                    let more = if rest.is_empty() { String::new() } else { format!(" So were {} more; see the Logger tab.", rest.len()) };
+                    window.push_notification(Notification::warning(format!("{first}{more}")), cx);
+                }
+            });
+        })
+        .detach();
 }
 
 /// Writes a torrent's .torrent file to `dest`. A failure -- a magnet still

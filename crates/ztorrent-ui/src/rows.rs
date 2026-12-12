@@ -414,9 +414,9 @@ impl Workspace {
                 cx.stop_propagation();
             }),
         )
-        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
             if ev.click_count() == 2 {
-                this.reveal(id_click.clone(), None, cx);
+                this.reveal(id_click.clone(), None, window, cx);
             }
         }))
         .on_drag(DraggedTorrents { ids: drag_ids }, move |_, _, _, cx| {

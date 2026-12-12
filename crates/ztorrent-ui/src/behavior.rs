@@ -473,9 +473,9 @@ fn the_add_sheet_inspects_adds_and_remembers_the_folder(cx: &mut TestAppContext)
             add = reply;
         }
     }
-    // A duplicate keeps the sheet open to say so.
+    // Already there, with nothing to add to it: the sheet stays open to say so.
     add.expect("OK adds")
-        .send(Ok(AddOutcome::Duplicate("x".into())))
+        .send(Ok(AddOutcome::Merged(Merged::default())))
         .unwrap();
     h.settle();
     assert!(h.dialog_open(), "a duplicate is reported in the sheet");
@@ -496,6 +496,65 @@ fn the_add_sheet_inspects_adds_and_remembers_the_folder(cx: &mut TestAppContext)
     h.settle();
     assert!(!h.dialog_open(), "added: the sheet closes");
     assert!(h.sent().iter().any(|c| matches!(c, Command::SetSettings(p) if p.get("lastSavePath").and_then(|v| v.as_str()) == Some("/downloads"))), "the folder is remembered");
+}
+
+#[gpui::test]
+fn adding_a_torrent_again_merges_it_and_closes_the_sheet(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.opens.send("/tmp/sample.torrent".into()).unwrap();
+    for c in h.sent() {
+        if let Command::Inspect { reply, .. } = c {
+            reply.send(Ok(info())).unwrap();
+        }
+    }
+    h.settle();
+    assert!(h.dialog_open());
+    h.enter();
+    for c in h.sent() {
+        if let Command::Add { reply: Some(reply), .. } = c {
+            let merged = Merged {
+                id: "b".into(),
+                name: "Beta".into(),
+                trackers: 2,
+                ..Default::default()
+            };
+            reply.send(Ok(AddOutcome::Merged(merged))).unwrap();
+        }
+    }
+    h.settle();
+    assert!(!h.dialog_open(), "the trackers were taken: nothing left to do");
+    let notes = h.cx.update(|window, cx| window.notifications(cx).len());
+    assert_eq!(notes, 1, "what became of it is said over the list");
+}
+
+#[gpui::test]
+fn torrents_that_stop_on_an_error_are_announced_together(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    let problem = |id: &str, name: &str| Problem {
+        id: id.into(),
+        name: name.into(),
+        message: "Disk full.".into(),
+    };
+    h.events.send(Event::Problems(vec![problem("b", "Beta")])).unwrap();
+    h.settle();
+    h.events
+        .send(Event::Problems(vec![problem("a", "Alpha"), problem("b", "Beta")]))
+        .unwrap();
+    h.settle();
+    let shown = h.cx.shown_system_notifications();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0].body, "Beta: Disk full.");
+    assert_eq!(shown[1].title, "2 torrents stopped");
+}
+
+#[gpui::test]
+fn space_starts_a_torrent_that_stopped_on_an_error(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    let mut failed = rows();
+    failed[0].state = State::Error;
+    h.tick(failed);
+    h.act(TogglePause);
+    assert!(h.sent().iter().any(|c| matches!(c, Command::Start(ids) if ids == &["a"])));
 }
 
 #[gpui::test]
@@ -1104,6 +1163,28 @@ fn narrowing_the_list_drops_what_it_hides_from_the_selection(cx: &mut TestAppCon
     h.cx.simulate_input("gam");
     h.settle();
     assert_eq!(h.selection(), ["c"], "the search narrows the selection too");
+}
+
+#[gpui::test]
+fn setting_a_location_says_what_was_found_and_what_was_not(cx: &mut TestAppContext) {
+    let mut h = harness(cx, boot());
+    h.cx.update(|window, cx| {
+        crate::workspace::set_location(vec!["a".into(), "b".into()], "/new".into(), window, cx)
+    });
+    let sent = h.sent().into_iter().find_map(|c| match c {
+        Command::SetLocation { ids, folder, reply } => Some((ids, folder, reply)),
+        _ => None,
+    });
+    let (ids, folder, reply) = sent.expect("asks the engine");
+    assert_eq!((ids, folder), (vec!["a".to_string(), "b".to_string()], "/new".into()));
+    reply
+        .send(Relocated {
+            done: vec!["Alpha".into()],
+            refused: vec!["\"Beta\" was left as it is: its files are not in /new.".into()],
+        })
+        .unwrap();
+    h.settle();
+    assert_eq!(h.cx.update(|window, cx| window.notifications(cx).len()), 2);
 }
 
 #[gpui::test]

@@ -73,7 +73,7 @@ fn add_stop_start_and_remove_keep_the_state_file_in_step() {
     let added = ask(&h, |r| Command::Add { source: TorrentSource::Bytes(sample()), options, reply: Some(r) }).unwrap();
     let AddOutcome::Added(id) = added else { panic!("expected a new torrent") };
     let again = ask(&h, |r| Command::Add { source: TorrentSource::Bytes(sample()), options: AddOptions::default(), reply: Some(r) });
-    assert_eq!(again, Ok(AddOutcome::Duplicate(id.clone())), "same info hash is a duplicate");
+    assert!(matches!(&again, Ok(AddOutcome::Merged(m)) if m.id == id), "same info hash is the same torrent: {again:?}");
 
     let (rows, _) = rows_until(&h, Duration::from_secs(5), |rows, _| rows.len() == 1).expect("row appears");
     assert_eq!(rows[0].state, State::Paused);
