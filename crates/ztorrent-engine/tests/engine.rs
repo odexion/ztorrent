@@ -255,3 +255,23 @@ fn fetch_goes_through_the_proxy_and_resolves_names_there() {
     assert!(err.contains("has no address -- refusing to connect"), "{err}");
     let _ = patch("x", 1);
 }
+
+/// The Internet Archive sends every file to another server, which used to leave
+/// the pieces between two files without a source. Needs the network, so by hand:
+/// `cargo test -p ztorrent-engine --test engine -- --ignored archive`
+#[test]
+#[ignore]
+fn an_archive_download_with_a_file_left_out_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine(dir.path(), |_| {});
+    let url = "https://archive.org/download/NightOfTheLivingDeadTrailer/NightOfTheLivingDeadTrailer_archive.torrent";
+    let options = AddOptions { wanted: Some(vec![0, 2, 3, 4, 5]), ..Default::default() };
+    ask(&h, |r| Command::Add { source: TorrentSource::Url(url.into()), options, reply: Some(r) }).unwrap();
+    let mut got = 0.0;
+    let done = rows_until(&h, Duration::from_secs(60), |rows, _| {
+        got = rows.first().map_or(0.0, |r| r.done);
+        got >= 1.0
+    });
+    shutdown(h);
+    assert!(done.is_some(), "stopped at {:.1}%", got * 100.0);
+}

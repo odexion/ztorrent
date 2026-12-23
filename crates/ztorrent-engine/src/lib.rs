@@ -80,6 +80,8 @@ enum Internal {
     Created { options: CreateTorrentOptions, bytes: Vec<u8> },
     /// Torrents whose files were not where they should be, to be looked at again.
     Missing(Vec<String>),
+    /// Where a torrent's web seed sends its readers; see [`net::web_seed_home`].
+    SeedHome { handle: u64, url: String },
 }
 
 pub(crate) struct Engine {
@@ -314,6 +316,35 @@ impl Engine {
             let gone = running.into_iter().filter(|(_, e)| e.missing().is_some()).map(|(id, _)| id).collect();
             let _ = tx.send(Internal::Missing(gone));
         });
+    }
+
+    /// Asks a torrent's web seeds, off this thread, whether its files are kept on
+    /// another server, and gives that one to the session too.
+    fn find_seed_homes(&self, handle: u64) {
+        let done = self.by_handle.get(&handle).and_then(|id| self.index(id)).is_none_or(|i| self.torrents[i].rec.progress >= 1.0);
+        if done {
+            return;
+        }
+        let meta = self.session.meta(handle);
+        // One file has no pieces shared with another, so nothing can be missed.
+        let mut files: Vec<_> = self.session.files(handle).into_iter().filter(|f| f.size > 0 && !f.pad).collect();
+        files.sort_by_key(|f| f.size);
+        if files.len() < 2 || meta.url_seeds.is_empty() {
+            return;
+        }
+        let file = torrent::strip_part(&files[0].path).to_string();
+        // Each on its own: a server that is gone takes its time to say nothing.
+        for seed in meta.url_seeds.iter().take(4).cloned() {
+            let (known, file) = (meta.url_seeds.clone(), file.clone());
+            let (policy, version, tx) = (self.policy.clone(), self.version.clone(), self.internal_tx.clone());
+            std::thread::spawn(move || {
+                if let Some(url) = net::web_seed_home(&seed, &file, policy.as_ref(), &version)
+                    && !known.contains(&url)
+                {
+                    let _ = tx.send(Internal::SeedHome { handle, url });
+                }
+            });
+        }
     }
 
     /// Takes a torrent whose files are gone out of the session, so it neither
@@ -688,6 +719,7 @@ impl Engine {
                     self.suspended.push(id);
                 }
                 self.fix_part_names(i);
+                self.find_seed_homes(h);
             }
             Err(err) => {
                 let t = &mut self.torrents[i];
@@ -1634,6 +1666,11 @@ impl Engine {
                     self.add_parsed(Some(bytes), None, opts, None);
                 }
             }
+            Internal::SeedHome { handle, url } => {
+                if self.by_handle.contains_key(&handle) {
+                    self.session.add_url_seed(handle, &url);
+                }
+            }
             Internal::Missing(ids) => {
                 self.looking = false;
                 let mut halted = false;
@@ -1805,6 +1842,7 @@ impl Engine {
         let name = t.rec.name.clone();
         self.log(format!("Received metadata for \"{name}\"."), LogLevel::Info);
         self.persist();
+        self.find_seed_homes(h);
     }
 
     fn shutdown(&mut self) {
