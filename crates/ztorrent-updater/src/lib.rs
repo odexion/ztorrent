@@ -641,6 +641,8 @@ if cp -f {p} {t}.new 2>/dev/null; then
   chmod +x {t}.new
   mv -f {t}.new {t}
 fi
+# Out of the old AppImage's own mount, which cannot go away while anyone is in it.
+cd "$HOME" 2>/dev/null || cd /
 {t} >/dev/null 2>&1 &
 "#,
             t = q(target),

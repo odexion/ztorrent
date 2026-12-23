@@ -83,13 +83,13 @@ fn open_with<V: Render>(
 ) {
     crate::debug(format!("open dialog ({width}px)"));
     let confirm = Rc::new(confirm);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let confirm = confirm.clone();
         dialog
             .w(px(width))
             .close_button(false)
             .overlay_closable(backdrop_closes)
-            .child(view.clone())
+            .child(fitted(window, view.clone()))
             .on_ok(move |_, window, cx| match confirm.as_ref() {
                 // Closed the way a sheet closes itself, which is the path that gives
                 // focus back to the window -- closing from inside the key handler left
@@ -112,6 +112,24 @@ fn open_with<V: Render>(
 /// A button at the one control height; `.small()` ones add `.h(CONTROL_SM_H)`.
 fn button(id: impl Into<ElementId>) -> Button {
     Button::new(id).h(CONTROL_H)
+}
+
+/// How tall a sheet's content can be: it opens a tenth of the way down the
+/// window, and its own padding and a margin below it come off the rest.
+fn sheet_room(window: &Window) -> f32 {
+    f32::from(window.viewport_size().height) * 0.9 - 60.
+}
+
+/// A sheet that never runs off the bottom of the window: past the room there is,
+/// it scrolls. The side padding is room for the focus rings, which would be cut.
+fn fitted(window: &Window, view: impl IntoElement) -> impl IntoElement {
+    div()
+        .id("sheet-fit")
+        .max_h(px(sheet_room(window).max(200.)))
+        .mx(px(-6.))
+        .px(px(6.))
+        .overflow_y_scroll()
+        .child(view)
 }
 
 fn title(p: &Palette, text: impl Into<SharedString>) -> Div {
@@ -619,8 +637,11 @@ impl AddSheet {
 }
 
 impl Render for AddSheet {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).clone();
+        // The file list gives way first, so the buttons stay in a small window.
+        let around = 410. + if self.info.comment.is_empty() { 0. } else { 84. };
+        let list_h = (sheet_room(window) - around).clamp(90., 240.);
         let total: u64 = self
             .info
             .files
@@ -755,7 +776,7 @@ impl Render for AddSheet {
                 .child(
                     div()
                         .id("filelist")
-                        .max_h(px(240.))
+                        .max_h(px(list_h))
                         .overflow_y_scroll()
                         .child(list),
                 )
@@ -871,7 +892,13 @@ impl Render for AddSheet {
                 d.child(div().mt(px(10.)).child(frow(
                     &p,
                     "Comment",
-                    div().child(self.info.comment.clone()),
+                    // Some are a paragraph long, the Internet Archive's among them:
+                    // a few lines and a scroll keep the buttons in the window.
+                    div()
+                        .id("add-comment")
+                        .max_h(px(64.))
+                        .overflow_y_scroll()
+                        .child(self.info.comment.clone()),
                 )))
             })
             .child(
@@ -3487,13 +3514,13 @@ pub fn open_preferences<V: 'static>(settings: Settings, window: &mut Window, cx:
     })
     .detach();
     let revert = sheet.downgrade();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let revert = revert.clone();
         let apply = sheet.clone();
         dialog
             .w(px(620.))
             .close_button(false)
-            .child(sheet.clone())
+            .child(fitted(window, sheet.clone()))
             .on_ok(move |_, window, cx| {
                 let apply = apply.clone();
                 window.defer(cx, move |window, cx| {

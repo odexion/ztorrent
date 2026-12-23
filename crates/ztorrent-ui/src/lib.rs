@@ -174,6 +174,55 @@ pub fn set_app_identity(cx: &App) {
     cx.set_app_identity("dev.zaf4.ztorrent", "ztorrent");
 }
 
+/// The window as it was left, moved and shrunk to fit the screen it is mostly on:
+/// a screen unplugged or scaled since would leave part of it out of reach.
+fn on_screen(want: Bounds<Pixels>, screens: &[Bounds<Pixels>]) -> Bounds<Pixels> {
+    let shared = |s: &Bounds<Pixels>| {
+        let o = s.intersect(&want).size;
+        f32::from(o.width).max(0.) * f32::from(o.height).max(0.)
+    };
+    let Some(s) = screens
+        .iter()
+        .filter(|s| s.size.width > px(0.) && s.size.height > px(0.))
+        .reduce(|a, b| if shared(b) > shared(a) { b } else { a })
+    else {
+        return want;
+    };
+    let size = size(
+        want.size.width.min(s.size.width),
+        want.size.height.min(s.size.height),
+    );
+    let x = want.origin.x.min(s.right() - size.width).max(s.left());
+    let y = want.origin.y.min(s.bottom() - size.height).max(s.top());
+    Bounds::new(point(x, y), size)
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::on_screen;
+    use gpui::{Bounds, Pixels, point, px, size};
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
+    }
+
+    #[test]
+    fn the_window_opens_where_it_can_be_reached() {
+        let one = [rect(0., 0., 1280., 752.)];
+        // Left where it was when it fits.
+        assert_eq!(on_screen(rect(50., 60., 900., 600.), &one), rect(50., 60., 900., 600.));
+        // Above the top, and longer than the screen.
+        assert_eq!(on_screen(rect(-7., -20., 1293., 765.), &one), rect(0., 0., 1280., 752.));
+        // Off the bottom right.
+        assert_eq!(on_screen(rect(1000., 700., 900., 600.), &one), rect(380., 152., 900., 600.));
+        // It stays on the second screen, and comes back when that is gone.
+        let two = [one[0], rect(1280., 0., 1920., 1040.)];
+        assert_eq!(on_screen(rect(1400., 50., 900., 600.), &two), rect(1400., 50., 900., 600.));
+        assert_eq!(on_screen(rect(1400., 50., 900., 600.), &one), rect(380., 50., 900., 600.));
+        assert_eq!(on_screen(rect(5., 5., 900., 600.), &[]), rect(5., 5., 900., 600.));
+    }
+}
+
 fn open_window(
     boot: Bootstrap,
     version: String,
@@ -193,6 +242,8 @@ fn open_window(
         }
         _ => Bounds::centered(None, size_, cx),
     };
+    let screens: Vec<_> = cx.displays().iter().map(|d| d.visible_bounds()).collect();
+    let bounds = on_screen(bounds, &screens);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         // The title is drawn by us as a slim strip (status_bar.rs). macOS sets its

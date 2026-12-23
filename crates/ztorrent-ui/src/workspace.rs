@@ -87,7 +87,8 @@ impl Workspace {
                 }
             }),
             cx.observe_window_bounds(window, |_, window, cx| {
-                let b = window.bounds();
+                // The size it goes back to, not the whole screen, while maximised.
+                let b = window.window_bounds().get_bounds();
                 send(
                     cx,
                     Command::SetWindow(WindowBounds {
