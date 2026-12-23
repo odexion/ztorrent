@@ -3,7 +3,7 @@
 What changed in each release, newest first. Releases before 0.10.0 are on the
 [releases page](https://github.com/odexion/ztorrent/releases).
 
-## 0.10.1 — unreleased
+## 0.10.1 — 2026-12-23
 
 ### Fixed
 
