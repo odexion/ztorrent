@@ -47,6 +47,8 @@ pub struct Workspace {
     pub sidebar_w: f32,
     pub detail_h: f32,
     pub resize: Option<Resize>,
+    /// The title strip is held down: moving the mouse now moves the window.
+    pub title_held: bool,
     pub pending_select: Option<String>,
     pub dragging: Option<Vec<String>>,
     pub update: Option<ztorrent_core::update::UpdateStatus>,
@@ -154,6 +156,7 @@ impl Workspace {
             sidebar_w: 216.,
             detail_h: 260.,
             resize: None,
+            title_held: false,
             pending_select: None,
             dragging: None,
             update: None,
@@ -865,7 +868,7 @@ impl Render for Workspace {
         let grid = self.render_grid(window, cx).into_any_element();
         let detail = self.render_detail(window, cx).into_any_element();
         let status = self.render_status_bar(window, cx).into_any_element();
-        let title = self.render_title_strip(cx).into_any_element();
+        let title = draws_title(window).then(|| self.render_title_strip(window, cx).into_any_element());
 
         div()
             .id("workspace")
@@ -1072,7 +1075,7 @@ impl Render for Workspace {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.add_files(paths.paths().to_vec(), window, cx)))
             // A slim title of our own, centred over the toolbar: name, version
             // and any update. It moves the window as a title bar does.
-            .when(cfg!(target_os = "macos"), |d| d.child(title))
+            .children(title)
             .child(toolbar)
             .child(
                 div()
@@ -1102,6 +1105,13 @@ impl Render for Workspace {
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_2().border_color(accent))
             .child(div().hidden().child(bridge::marker()))
     }
+}
+
+/// Whether the window's title bar is ours to draw. Always on macOS and Windows; on
+/// Linux unless the desktop puts its own on the window.
+pub(crate) fn draws_title(window: &Window) -> bool {
+    cfg!(any(target_os = "macos", windows))
+        || matches!(window.window_decorations(), Decorations::Client { .. })
 }
 
 /// The platform's name for showing a file in its folder.

@@ -134,8 +134,8 @@ Nothing is installed until you click, and you can turn the whole thing off in
 
 **The app won't open on macOS** — right-click it and choose Open (see above).
 
-**The AppImage won't start on Linux** — it needs a system library called libfuse2.
-On Debian or Ubuntu: `sudo apt install libfuse2`.
+**The AppImage won't start on Linux** — it needs a system tool called FUSE.
+On Debian or Ubuntu: `sudo apt install fuse3`.
 
 **Nothing is downloading** — a torrent needs other people online sharing it. Try one
 of the well-shared samples in `sample-torrents/` to check the app itself is fine.

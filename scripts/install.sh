@@ -552,12 +552,12 @@ install_linux() {
        warn "      export PATH=\"\$PATH:$PREFIX\"" ;;
   esac
 
-  # electron-builder's AppImages are type 2; older runtimes on newer distros
-  # need libfuse2. Say so here rather than letting the first launch fail.
-  if ! ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
+  # The AppImage carries libfuse itself but mounts through the system's
+  # fusermount. Say so here rather than letting the first launch fail.
+  if ! command -v fusermount3 >/dev/null 2>&1 && ! command -v fusermount >/dev/null 2>&1; then
     warn ""
-    warn "  libfuse2 was not found - AppImages need it. On Debian/Ubuntu:"
-    warn "      sudo apt install libfuse2"
+    warn "  FUSE was not found - AppImages need it. On Debian/Ubuntu:"
+    warn "      sudo apt install fuse3"
     warn "  Or run it extracted: ztorrent --appimage-extract-and-run"
   fi
   say ""
@@ -572,11 +572,16 @@ install_desktop_entry() { # <bin>
   # Best effort: pull the icon out of the AppImage so the launcher entry is not
   # blank. Failure here is not worth aborting an otherwise good install over.
   icon=ztorrent
-  if (cd "$WORK" && "$exe" --appimage-extract 'ztorrent.png' >/dev/null 2>&1) &&
-     [ -f "$WORK/squashfs-root/ztorrent.png" ]; then
-    cp -f "$WORK/squashfs-root/ztorrent.png" "$share/ztorrent.png"
-    icon="$share/ztorrent.png"
-  fi
+  # .DirIcon is the picture itself; ztorrent.png beside it can be a link to a
+  # file that extracting one name does not bring along.
+  for name in .DirIcon ztorrent.png; do
+    if (cd "$WORK" && "$exe" --appimage-extract "$name" >/dev/null 2>&1) &&
+       [ -f "$WORK/squashfs-root/$name" ]; then
+      cp -f "$WORK/squashfs-root/$name" "$share/ztorrent.png"
+      icon="$share/ztorrent.png"
+      break
+    fi
+  done
 
   cat > "$apps/ztorrent.desktop" <<DESKTOP
 [Desktop Entry]

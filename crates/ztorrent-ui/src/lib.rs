@@ -195,9 +195,9 @@ fn open_window(
     };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // On macOS the title is drawn by us as a slim strip (workspace.rs), with
-        // the traffic lights set into it.
-        titlebar: Some(if cfg!(target_os = "macos") {
+        // The title is drawn by us as a slim strip (status_bar.rs). macOS sets its
+        // traffic lights into it; Windows and Linux get buttons of our own.
+        titlebar: Some(if cfg!(any(target_os = "macos", windows)) {
             TitlebarOptions {
                 title: Some("ztorrent".into()),
                 appears_transparent: true,
@@ -210,7 +210,12 @@ fn open_window(
             }
         }),
         window_min_size: Some(size(px(820.), px(480.))),
-        app_id: Some("dev.zaf4.ztorrent".into()),
+        // A Linux desktop finds the app's icon by looking for a .desktop file of
+        // this name, and both the package and install.sh call it ztorrent.
+        app_id: Some(if cfg!(target_os = "linux") { "ztorrent" } else { "dev.zaf4.ztorrent" }.into()),
+        // GNOME draws no title bar for an app; asking for ours everywhere keeps
+        // the window the same on every desktop that allows it.
+        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
         ..Default::default()
     };
     let result = cx.open_window(options, |window, cx| {

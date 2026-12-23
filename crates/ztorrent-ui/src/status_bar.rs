@@ -2,7 +2,7 @@ use crate::actions::{About, ToggleAltSpeed};
 use crate::icons::icon;
 use crate::theme::{TEXT_META, Theme, tabular};
 use crate::toolbar::alt_speed_hint;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, draws_title};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::tooltip::Tooltip;
@@ -11,9 +11,11 @@ use ztorrent_core::fmt;
 impl Workspace {
     pub fn render_status_bar(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        // The title has the version and the update; without one they go here.
+        let titled = draws_title(window);
         let p = Theme::get(cx).clone();
         let g = &self.state.globals;
         let pill = || {
@@ -95,7 +97,7 @@ impl Workspace {
                 "torrents",
             )))
             .child(div().flex_1())
-            .when(!cfg!(target_os = "macos"), |d| {
+            .when(!titled, |d| {
                 d.children(self.render_update_pill(cx))
             })
             .child(alt_pill)
@@ -119,16 +121,16 @@ impl Workspace {
                             .child(format!("· {}", fmt::bytes(g.uploaded as f64, false))),
                     ),
             )
-            .when(!cfg!(target_os = "macos"), |d| d.child(brand))
+            .when(!titled, |d| d.child(brand))
     }
 
     /// The update pill. Anything the user has not asked about -- an idle check,
     /// a check that came back with nothing -- shows nothing at all.
-    /// The slim title on macOS, centred: the mark, the name and version. An
+    /// The slim title, centred: the mark, the name and version. An
     /// update follows the version as "→ next" in the accent, so the title
     /// itself carries the news. A click opens a menu of what is worth doing
     /// from here.
-    pub fn render_title_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_title_strip(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         use ztorrent_core::update::UpdateState;
         let p = Theme::get(cx).clone();
         let version = self.version.clone();
@@ -201,22 +203,106 @@ impl Workspace {
                     .child(icon(ic, 12., p.accent)),
             )
         });
-        div()
+        let strip = div()
+            .size_full()
             .flex()
-            .flex_none()
             .items_center()
             .justify_center()
-            .h(px(30.))
-            .bg(p.chrome)
-            .text_size(TEXT_META)
-            .on_mouse_down(MouseButton::Left, |ev, window, _| {
+            .child(div().relative().child(name).children(update));
+        let strip = if cfg!(target_os = "macos") {
+            strip.on_mouse_down(MouseButton::Left, |ev, window, _| {
                 if ev.click_count >= 2 {
                     window.titlebar_double_click()
                 } else {
                     window.start_window_move()
                 }
             })
-            .child(div().relative().child(name).children(update))
+        } else if cfg!(windows) {
+            // Windows moves, maximises and snaps the window by itself.
+            strip.window_control_area(WindowControlArea::Drag)
+        } else {
+            // The desktop takes the mouse over once a move starts, so it starts
+            // when the mouse moves: a double click never would arrive otherwise.
+            strip
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, _| {
+                        this.title_held = ev.click_count == 1;
+                        if ev.click_count == 2 {
+                            window.zoom_window();
+                        }
+                    }),
+                )
+                .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, _| {
+                    if std::mem::take(&mut this.title_held) && ev.pressed_button == Some(MouseButton::Left) {
+                        window.start_window_move();
+                    }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.title_held = false))
+                .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
+        };
+        div()
+            .relative()
+            .flex_none()
+            .h(px(30.))
+            .bg(p.chrome)
+            .text_size(TEXT_META)
+            .child(strip)
+            // Above the dialogs, so the window can be closed while one is open.
+            .when(!cfg!(target_os = "macos"), |d| {
+                d.child(deferred(
+                    div().absolute().top_0().right_0().h_full().child(self.window_buttons(window, cx)),
+                ))
+            })
+    }
+
+    /// Minimise, maximise and close, for the platforms whose title bar is all ours.
+    fn window_buttons(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Theme::get(cx).clone();
+        let can = window.window_controls();
+        let button = |id: &'static str, glyph: &'static str, area: WindowControlArea| {
+            let close = area == WindowControlArea::Close;
+            // The red Windows itself uses.
+            let (over, held) = if close { (rgb(0xc42b1c).into(), rgb(0xb3271c).into()) } else { (p.hover, p.pressed) };
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .group(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(if cfg!(windows) { 46. } else { 38. }))
+                .h_full()
+                // Nothing under a button may take its click for a drag.
+                .occlude()
+                .hover(move |s| s.bg(over))
+                .active(move |s| s.bg(held))
+                .child(
+                    svg()
+                        .path(format!("icons/window-{glyph}.svg"))
+                        .size(px(14.))
+                        .text_color(p.ink_dim)
+                        .group_hover(id, move |s| s.text_color(if close { white() } else { p.ink })),
+                )
+                .map(|d| {
+                    if cfg!(windows) {
+                        // Windows does the rest, down to the snap layouts on maximise.
+                        return d.window_control_area(area);
+                    }
+                    d.on_click(move |_, window, _| match area {
+                        WindowControlArea::Min => window.minimize_window(),
+                        WindowControlArea::Max => window.zoom_window(),
+                        _ => window.remove_window(),
+                    })
+                })
+        };
+        let max = if window.is_maximized() { "restore" } else { "maximize" };
+        div()
+            .flex()
+            .h_full()
+            .when(can.minimize, |d| d.child(button("win-min", "minimize", WindowControlArea::Min)))
+            .when(can.maximize, |d| d.child(button("win-max", max, WindowControlArea::Max)))
+            .child(button("win-close", "close", WindowControlArea::Close))
     }
 
     /// What the title offers: the update when there is one, a check for one,
@@ -244,15 +330,20 @@ impl Workspace {
                 menu = menu.menu(item, Box::new(InstallUpdate)).separator();
             }
         }
-        menu.menu("Check for Updates…", Box::new(CheckForUpdates))
+        menu = menu
+            .menu("Check for Updates…", Box::new(CheckForUpdates))
             .menu(
                 format!("What's New in {}", self.version),
                 Box::new(WhatsNew),
             )
             .separator()
             .menu("Open Download Folder", Box::new(OpenDownloadFolder))
-            .menu("Settings…", Box::new(Preferences))
-            .show(at, window, cx);
+            .menu("Settings…", Box::new(Preferences));
+        // On macOS this is in the app's own menu.
+        if !cfg!(target_os = "macos") {
+            menu = menu.separator().menu("About ztorrent", Box::new(About));
+        }
+        menu.show(at, window, cx);
     }
 
     fn render_update_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

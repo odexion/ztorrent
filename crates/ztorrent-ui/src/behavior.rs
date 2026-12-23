@@ -1013,9 +1013,9 @@ fn updates_check_and_restart(cx: &mut TestAppContext) {
         })
         .unwrap();
     h.settle();
-    // On macOS the update sits in the title and its menu sends InstallUpdate;
-    // elsewhere it is the status-bar pill.
-    if cfg!(target_os = "macos") {
+    // With a title of ours the update sits there and its menu sends
+    // InstallUpdate; under a desktop's title bar it is the status-bar pill.
+    if cfg!(any(target_os = "macos", windows)) {
         h.act(crate::actions::InstallUpdate);
     } else {
         h.click("sb-update");
