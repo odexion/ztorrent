@@ -115,6 +115,10 @@ pub fn apply_theme(settings: &Settings, cx: &mut App) {
         k.popover = Some(hex(p.raised));
         k.popover_foreground = Some(hex(p.ink));
         k.accent = Some(hex(p.hover));
+        // Drawn by dialogs::render_layer there, within the window's visible edge.
+        if cfg!(target_os = "linux") {
+            k.overlay = Some("#00000000".into());
+        }
         k.accent_foreground = Some(hex(p.ink));
         k.list_active = Some(hex(p.sel_quiet));
         k.primary = Some(hex(p.accent));

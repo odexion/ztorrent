@@ -3696,7 +3696,10 @@ impl Render for PrefsSheet {
                     div()
                         .child(self.check(cx, "notifyOnComplete", "Show a notification when a download finishes or stops on an error", false))
                         .child(self.check(cx, "confirmOnDelete", "Confirm before removing a torrent", false))
-                        .child(self.check(cx, "showSpeedInDock", "Show download progress on the Dock icon", false)),
+                        // Only the Mac's Dock takes a badge.
+                        .when(cfg!(target_os = "macos"), |d| {
+                            d.child(self.check(cx, "showSpeedInDock", "Show download progress on the Dock icon", false))
+                        }),
                 ))
                 .child(card(
                     &p,
@@ -4340,7 +4343,13 @@ impl Render for NewLabelSheet {
 /// sheets and notifications are drawn here, over everything else in the window.
 pub fn render_layer<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> impl IntoElement {
     let _ = accel("", false);
+    // A Linux window of ours has a clear margin for its shadow, and the library's
+    // backdrop would dim that too: there it is clear (lib.rs) and this is drawn.
+    let dim = cfg!(target_os = "linux") && window.has_active_dialog(cx);
+    // As dark as the library's own.
+    let shade = black().opacity(if cx.global::<Theme>().dark { 0.2 } else { 0.05 });
     div()
+        .when(dim, |d| d.absolute().inset_0().bg(shade))
         .children(gpui_component::Root::render_sheet_layer(window, cx))
         .children(gpui_component::Root::render_dialog_layer(window, cx))
         .children(gpui_component::Root::render_notification_layer(window, cx))
