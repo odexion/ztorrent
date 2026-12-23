@@ -6,3 +6,10 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"
 # Compiled libtorrent and OpenSSL, kept between builds so a version bump does
 # not recompile them (crates/ztorrent-lt-sys/build.rs). CI points it elsewhere.
 ZTORRENT_NATIVE_CACHE = { value = "target/native-cache", relative = true }
+
+# Microsoft's C++ runtime goes inside ztorrent.exe. A clean Windows does not
+# have VCRUNTIME140.dll or MSVCP140.dll, and without them the app never starts.
+# The cc crate and openssl-src compile their C++ and C to match. A RUSTFLAGS
+# variable replaces this setting, so nothing that builds a release may set one.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -114,6 +114,11 @@ fn single_instance(_dir: &Path, _args: &[String], _opens: flume::Sender<String>)
 #[cfg(any(unix, windows))]
 fn hand_over(stream: &mut impl std::io::Write, args: &[String]) {
     for arg in args.iter().filter(|a| !a.starts_with('-')) {
+        // A link is not a path: made absolute it would no longer be a link.
+        if arg.starts_with("magnet:") {
+            let _ = writeln!(stream, "{arg}");
+            continue;
+        }
         // Absolute, because the first instance runs in another directory.
         // Not canonicalised: on Windows that adds a \\?\ prefix.
         let arg = std::path::absolute(arg).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| arg.clone());
@@ -216,4 +221,33 @@ fn main() -> anyhow::Result<()> {
     // been told to shut down and has written its state.
     let _ = engine.thread.join();
     Ok(())
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod tests {
+    use super::*;
+
+    /// What the first instance opens after a second launch with `args`.
+    fn handed_over(args: &[&str]) -> Vec<String> {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let mut wire = Vec::new();
+        hand_over(&mut wire, &args);
+        let (tx, rx) = flume::unbounded();
+        receive(wire.as_slice(), &tx);
+        rx.drain().collect()
+    }
+
+    #[test]
+    fn a_magnet_link_reaches_the_running_app_unchanged() {
+        let link = "magnet:?xt=urn:btih:209c8226b299b308beaf2b9cd3fb49212dbd13ec&dn=Tears+of+Steel&tr=udp%3A%2F%2Fexplodie.org%3A6969";
+        assert_eq!(handed_over(&[link]), [link, ""]);
+    }
+
+    #[test]
+    fn a_relative_torrent_path_arrives_absolute_and_anything_else_is_dropped() {
+        // Tests run in the package's folder.
+        let sample = "../../sample-torrents/sintel.torrent";
+        let absolute = std::path::absolute(sample).unwrap().to_string_lossy().into_owned();
+        assert_eq!(handed_over(&["--flag", sample, "missing.torrent", "notes.txt"]), [absolute.as_str(), ""]);
+    }
 }

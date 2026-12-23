@@ -21,9 +21,9 @@ on:
   push:
     branches: [main, rust-gpui]
     tags: ['v*']
-    paths: ['crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'sample-torrents/**', 'build/icon.*', '.github/workflows/native.yml', '.github/actions/native-setup/**']
+    paths: ['crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', '.cargo/**', 'scripts/check-*', 'sample-torrents/**', 'build/icon.*', '.github/workflows/native.yml', '.github/actions/native-setup/**']
   pull_request:
-    paths: ['crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/native.yml', '.github/actions/native-setup/**']
+    paths: ['crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', '.cargo/**', 'scripts/check-*', '.github/workflows/native.yml', '.github/actions/native-setup/**']
   workflow_dispatch:
 
 permissions:
@@ -69,7 +69,7 @@ jobs:
           cache-key: test-${{ matrix.name }}
 
       - name: Test
-        run: cargo test --locked -p ztorrent-core -p ztorrent-secrets -p ztorrent-lt-sys -p ztorrent-engine -p ztorrent-updater -p ztorrent-ui
+        run: cargo test --locked -p ztorrent -p ztorrent-core -p ztorrent-secrets -p ztorrent-lt-sys -p ztorrent-engine -p ztorrent-updater -p ztorrent-ui
 
       - name: Keep libtorrent and OpenSSL for the next run
         if: github.ref == 'refs/heads/main' && steps.setup.outputs.native-cache-hit != 'true'

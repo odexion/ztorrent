@@ -40,15 +40,8 @@ case "$target" in
     ;;
   *windows*)
     exe="target/$target/release/ztorrent.exe"
-    # Imports are read from the PE header; every DLL must be one Windows ships.
-    powershell -NoProfile -Command '
-      $bytes = [IO.File]::ReadAllBytes($args[0])
-      $text = [Text.Encoding]::ASCII.GetString($bytes)
-      $dlls = [regex]::Matches($text, "[A-Za-z0-9_.-]+\.dll") | ForEach-Object { $_.Value.ToLower() } | Sort-Object -Unique
-      $dlls
-      $foreign = $dlls | Where-Object { $_ -match "torrent|ssl|crypto|boost" }
-      if ($foreign) { Write-Output "error: links $foreign"; exit 1 }
-    ' "$exe"
+    case "$target" in aarch64*) want=arm64 ;; *) want=x64 ;; esac
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-imports.ps1 "$exe" "$want"
     ;;
   *)
     echo "error: no check for $target"; exit 1 ;;

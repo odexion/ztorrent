@@ -108,5 +108,5 @@ runs:
       id: native
       with:
         path: ${{ runner.temp }}/native-cache
-        key: native-libs-${{ inputs.cache-key }}-${{ hashFiles('crates/ztorrent-lt-sys/build.rs', 'Cargo.lock') }}
+        key: native-libs-${{ inputs.cache-key }}-${{ hashFiles('crates/ztorrent-lt-sys/build.rs', 'Cargo.lock', '.cargo/config.toml') }}
         restore-keys: native-libs-${{ inputs.cache-key }}-

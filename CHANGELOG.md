@@ -3,6 +3,20 @@
 What changed in each release, newest first. Releases before 0.10.0 are on the
 [releases page](https://github.com/odexion/ztorrent/releases).
 
+## 0.10.1 — unreleased
+
+### Fixed
+
+- **ztorrent starts on a clean Windows.** It needed Microsoft's Visual C++ runtime,
+  which Windows does not come with, and stopped with "VCRUNTIME140.dll was not
+  found". The runtime is now part of the app.
+- A magnet link opened while ztorrent is already running reaches it, on Windows
+  and Linux. It used to do nothing.
+- Uninstalling on Windows also removes the magnet link and `.torrent` file
+  registrations.
+- The PowerShell installer picks the Arm64 build on an Arm PC even when it is
+  started from an x64 program.
+
 ## 0.10.0 — 2026-12-12
 
 ### Added

@@ -87,8 +87,16 @@ try {
 
 # PROCESSOR_ARCHITECTURE reports the architecture of *this process*, so a 32-bit
 # PowerShell on a 64-bit machine says x86 and leaves the real answer in
-# PROCESSOR_ARCHITEW6432. Ask the runtime first, where it can answer.
+# PROCESSOR_ARCHITEW6432. Under x64 emulation on Arm, that variable and the
+# runtime both say x64. The machine's own environment, in the registry, does not
+# depend on who asks, so it goes first.
 function Get-Arch {
+    try {
+        $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+        if ($machine -eq 'ARM64') { return 'arm64' }
+        if ($machine -eq 'AMD64') { return 'x64' }
+    } catch {}
+
     try {
         $os = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         if ($os -eq 'Arm64') { return 'arm64' }

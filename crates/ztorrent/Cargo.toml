@@ -97,6 +97,38 @@ Section RemoveElectronInstall
   !insertmacro ZtRemoveElectronInstall HKCU
   !insertmacro ZtRemoveElectronInstall HKLM
 SectionEnd
+
+; cargo-packager 0.11.8's template names the magnet handler after BUNDLEID and
+; never defines it. This makes it "URL:magnet protocol".
+!define BUNDLEID "magnet"
+
+; The same template leaves the magnet and .torrent registrations behind: it
+; compares the magnet command while compiling, and loops over a field that file
+; associations do not have. Only registrations that still open this copy go.
+Function un.onUninstSuccess
+  ReadRegStr $R0 SHCTX "Software\Classes\magnet\shell\open\command" ""
+  ${If} $R0 == '"$INSTDIR\ztorrent.exe" "%1"'
+    DeleteRegKey SHCTX "Software\Classes\magnet"
+  ${EndIf}
+
+  ReadRegStr $R0 SHCTX "Software\Classes\BitTorrent Document\shell\open\command" ""
+  ${If} $R0 == '$INSTDIR\ztorrent.exe "%1"'
+    DeleteRegKey SHCTX "Software\Classes\BitTorrent Document"
+    ReadRegStr $R0 SHCTX "Software\Classes\.torrent" ""
+    ${If} $R0 == "BitTorrent Document"
+      ; What .torrent files opened with before. An update over an existing
+      ; install has saved ztorrent's own name there.
+      ReadRegStr $R0 SHCTX "Software\Classes\.torrent" "BitTorrent Document_backup"
+      ${If} $R0 == ""
+      ${OrIf} $R0 == "BitTorrent Document"
+        DeleteRegValue SHCTX "Software\Classes\.torrent" ""
+      ${Else}
+        WriteRegStr SHCTX "Software\Classes\.torrent" "" "$R0"
+      ${EndIf}
+    ${EndIf}
+    DeleteRegValue SHCTX "Software\Classes\.torrent" "BitTorrent Document_backup"
+  ${EndIf}
+FunctionEnd
 '''
 
 [package.metadata.packager.deb]
