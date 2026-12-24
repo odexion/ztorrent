@@ -117,10 +117,28 @@ pub(crate) struct Engine {
     suspended: Vec<String>,
 }
 
-/// A TCP port nothing is listening on right now, as the system hands them out.
+/// A port free for both TCP and uTP (which is UDP) right now. Windows sets blocks
+/// of ports aside for Hyper-V, WSL and Docker, for each of the two on its own, and
+/// a port free for one can be refused for the other.
 fn free_port() -> Option<u16> {
-    let listener = std::net::TcpListener::bind(("0.0.0.0", 0)).ok()?;
-    listener.local_addr().ok().map(|a| a.port()).filter(|&p| p != 0)
+    use std::net::{TcpListener, UdpSocket};
+    // Refused ones are held on to, so that the system does not offer them again.
+    let (mut tcp, mut udp) = (Vec::new(), Vec::new());
+    for _ in 0..64 {
+        let socket = UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+        let port = socket.local_addr().ok()?.port();
+        if TcpListener::bind(("0.0.0.0", port)).is_ok() {
+            return Some(port);
+        }
+        udp.push(socket);
+        let listener = TcpListener::bind(("0.0.0.0", 0)).ok()?;
+        let port = listener.local_addr().ok()?.port();
+        if UdpSocket::bind(("0.0.0.0", port)).is_ok() {
+            return Some(port);
+        }
+        tcp.push(listener);
+    }
+    None
 }
 
 fn now_ms() -> i64 {
@@ -1934,6 +1952,13 @@ fn parse_peer(addr: &str) -> Option<(String, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_random_port_is_free_for_tcp_and_utp() {
+        // Dropped before it is used, so another program can still take one of them.
+        let both = |p| std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() && std::net::UdpSocket::bind(("0.0.0.0", p)).is_ok();
+        assert!((0..5).any(|_| free_port().is_some_and(both)));
+    }
 
     #[test]
     fn peer_addresses() {
