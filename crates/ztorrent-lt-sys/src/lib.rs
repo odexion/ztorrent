@@ -208,6 +208,9 @@ pub mod ffi {
     extern "Rust" {
         type ProgressSink;
         fn report(self: &ProgressSink, done: i32, total: i32);
+
+        fn extra_root_count() -> usize;
+        fn extra_root(index: usize) -> &'static [u8];
     }
 
     unsafe extern "C++" {
@@ -277,6 +280,21 @@ impl ProgressSink {
 }
 
 pub use ffi::*;
+
+/// Certificates (DER) to trust besides the system's own: see `with_extra_roots`
+/// in build.rs. Only Windows is short of any.
+#[cfg(windows)]
+use webpki_root_certs::TLS_SERVER_ROOT_CERTS as EXTRA_ROOTS;
+#[cfg(not(windows))]
+const EXTRA_ROOTS: &[&[u8]] = &[];
+
+fn extra_root_count() -> usize {
+    EXTRA_ROOTS.len()
+}
+
+fn extra_root(index: usize) -> &'static [u8] {
+    EXTRA_ROOTS.get(index).map_or(&[], |der| der.as_ref())
+}
 
 /// libtorrent's per-file priority for ztorrent's 0 / 1 / 2.
 pub fn lt_priority(p: u8) -> u8 {

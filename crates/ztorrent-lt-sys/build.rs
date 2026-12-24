@@ -131,7 +131,8 @@ fn build_native(out: &Path, boost: &Path, os: &str, msvc: bool) -> Native {
     let lt = libtorrent_source(out);
     let ssl = openssl_src::Build::new()
         // Where a static OpenSSL looks for trusted certificates at run time.
-        // Windows needs none: libtorrent loads the system ROOT store itself. On
+        // Windows needs none: libtorrent loads the system ROOT store itself, and
+        // `with_extra_roots` adds to it. On
         // Linux the app also points SSL_CERT_FILE at the distribution's bundle.
         .openssl_dir(if os == "linux" { "/usr/lib/ssl" } else { "/etc/ssl" })
         .build();
@@ -149,7 +150,9 @@ fn build_native(out: &Path, boost: &Path, os: &str, msvc: bool) -> Native {
         ("try_signal_sources", "deps/try_signal"),
     ] {
         for file in cmake_list(&cmake, list) {
-            lib.file(lt.join(dir).join(file));
+            let source = lt.join(dir).join(&file);
+            let extra_roots = os == "windows" && source.ends_with("src/session_impl.cpp");
+            lib.file(if extra_roots { with_extra_roots(&source, out) } else { source });
         }
     }
     // Added outside the lists, when the encryption option is on (the default,
@@ -300,6 +303,22 @@ fn cmake_list(cmake: &str, name: &str) -> Vec<String> {
         .collect();
     assert!(!files.is_empty(), "set({name} ...) lists no sources");
     files
+}
+
+/// A copy of session_impl.cpp that lets the bridge add trusted certificates.
+///
+/// On Windows libtorrent trusts what is in the system's ROOT store as it starts,
+/// and nothing else. Windows only puts a certificate there once something that
+/// uses its own TLS has needed it, so on a fresh machine https trackers and web
+/// seeds are refused, and the user is told nothing.
+fn with_extra_roots(source: &Path, out: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(source).expect("session_impl.cpp");
+    let before = "SSL_CTX_set_cert_store(ssl_ctx, store);";
+    assert_eq!(text.matches(before).count(), 1, "session_impl.cpp has changed: see with_extra_roots");
+    let text = text.replace(before, &format!("if (store && ztorrent_extra_roots) ztorrent_extra_roots(store);\n\t\t{before}"));
+    let copy = out.join("session_impl_roots.cpp");
+    std::fs::write(&copy, format!("void (*ztorrent_extra_roots)(void*) = nullptr;\n{text}")).expect("write session_impl_roots.cpp");
+    copy
 }
 
 fn libtorrent_source(out: &Path) -> PathBuf {

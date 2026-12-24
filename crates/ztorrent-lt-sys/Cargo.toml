@@ -9,6 +9,11 @@ links = "ztorrent-lt-bridge"
 [dependencies]
 cxx = "1"
 
+# Mozilla's list of trusted certificates, the one the app's own requests already
+# go by. Windows keeps only the ones it has happened to need.
+[target.'cfg(windows)'.dependencies]
+webpki-root-certs = "1"
+
 [build-dependencies]
 cxx-build = "1"
 # libtorrent is compiled from its release source and linked statically, with

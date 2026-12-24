@@ -28,6 +28,11 @@
 #include <libtorrent/torrent_status.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
+#ifdef _WIN32
+#include <openssl/err.h>
+#include <openssl/x509.h>
+#endif
+
 namespace ztlt {
 
 namespace {
@@ -170,7 +175,31 @@ MetaInfo meta_from(lt::torrent_info const& ti, std::vector<std::string> const& t
 
 // ------------------------------------------------------------------ session
 
+#ifdef _WIN32
+}
+// In our copy of session_impl.cpp: `with_extra_roots` in build.rs.
+extern void (*ztorrent_extra_roots)(void* store);
+namespace ztlt {
+
+static void add_extra_roots(void* store) {
+    for (std::size_t i = 0; i < extra_root_count(); ++i) {
+        auto const der = extra_root(i);
+        unsigned char const* at = der.data();
+        if (X509* cert = d2i_X509(nullptr, &at, static_cast<long>(der.size()))) {
+            X509_STORE_add_cert(static_cast<X509_STORE*>(store), cert);
+            X509_free(cert);
+        }
+    }
+    // A certificate that would not go in has left its error for the next
+    // connection to trip over.
+    ERR_clear_error();
+}
+#endif
+
 Session::Session(SessionConfig const& config) {
+#ifdef _WIN32
+    ztorrent_extra_roots = &add_extra_roots;
+#endif
     lt::session_params params;
     params.settings = make_pack(config);
     m_session = std::make_unique<lt::session>(std::move(params));
