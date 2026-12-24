@@ -99,14 +99,20 @@ runs:
 
     # Compiled libtorrent and OpenSSL (crates/ztorrent-lt-sys/build.rs). Every
     # version bump reruns that build script, and without this it downloads and
-    # compiles both again. Saved by the job, after it has built them.
+    # compiles both again. Saved by the job, after it has built them. The key
+    # has what decides the result: OpenSSL's version (not all of Cargo.lock,
+    # which would make a new copy for every release) and the compiler's.
     - name: Point the build at the native cache
+      id: native-key
       shell: bash
-      run: echo "ZTORRENT_NATIVE_CACHE=${{ runner.temp }}/native-cache" >> "$GITHUB_ENV"
+      run: |
+        echo "ZTORRENT_NATIVE_CACHE=${{ runner.temp }}/native-cache" >> "$GITHUB_ENV"
+        parts="$(grep -A1 '^name = "openssl-src"' Cargo.lock; c++ --version 2>/dev/null || true; ls -d '/c/Program Files/Microsoft Visual Studio/'*/*/VC/Tools/MSVC/* 2>/dev/null || true)"
+        echo "$parts"
+        echo "id=$(printf '%s' "$parts" | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
     - uses: actions/cache/restore@v5
       id: native
       with:
         path: ${{ runner.temp }}/native-cache
-        key: native-libs-${{ inputs.cache-key }}-${{ hashFiles('crates/ztorrent-lt-sys/build.rs', 'Cargo.lock', '.cargo/config.toml') }}
-        restore-keys: native-libs-${{ inputs.cache-key }}-
+        key: native-libs-${{ inputs.cache-key }}-${{ steps.native-key.outputs.id }}-${{ hashFiles('crates/ztorrent-lt-sys/build.rs', '.cargo/config.toml') }}

@@ -53,15 +53,20 @@ Node and shell — there is no npm install here.
 
 ## Releasing
 
-`.github/workflows/native.yml` tests every push on macOS, Linux and Windows. Run
-it by hand to build all eight installers as artifacts (macOS arm64 and x64,
-Windows x64 and arm64, and an AppImage and `.deb` each for Linux x86_64 and
-arm64). Give the version a section in `CHANGELOG.md`, which opens the release
-notes, then push a tag to publish them:
+`.github/workflows/native.yml` tests every push on macOS, Linux and Windows. On
+main, or run by hand, it also builds all eight installers as artifacts (macOS
+arm64 and x64, Windows x64 and arm64, and an AppImage and `.deb` each for Linux
+x86_64 and arm64). Give the version a section in `CHANGELOG.md`, which opens the
+release notes, and push the release commit to main. Then tag it:
 
 ```bash
 git tag v0.5.3 && git push origin v0.5.3
 ```
+
+The tag builds nothing itself. It waits for main's run of that commit, up to 90
+minutes, and publishes the installers from it. If that run fails, or GitHub had
+no Mac free for one of its jobs, re-run the failed jobs there, then the tag's
+`release` job. main's installers are kept for 14 days.
 
 The installers keep the names electron-builder used, so an Electron install's
 updater and `scripts/install.sh` move it across. A tag with a suffix
@@ -74,8 +79,9 @@ that one update ztorrent has to be started by hand; later updates restart it.
 
 The Windows app and installer are signed through
 [SignPath Foundation](https://signpath.org), which is free for open-source
-projects, so that SmartScreen does not call them unknown. For a release tag,
-the package job uploads `ztorrent.exe`, waits for SignPath to sign it,
+projects, so that SmartScreen does not call them unknown. Only a release
+tag may sign, so with signing on a tag tests and builds for itself again: the
+package job uploads `ztorrent.exe`, waits for SignPath to sign it,
 packages it, then does the same for the installer. Until the settings below
 exist, Windows builds are published unsigned, as before.
 

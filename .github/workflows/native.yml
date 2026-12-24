@@ -3,13 +3,13 @@ name: native
 # The Rust + GPUI build of ztorrent, which has released from v0.5.0 on.
 #
 # Every push tests on macOS, Linux and Windows. Installers for all six
-# platform and architecture pairs are built when the workflow is run by hand,
-# and for a v* tag, which also publishes them once the tests have passed too.
-# A push to main runs the same release builds without packaging them, only to
-# leave warm caches: a tag can read main's caches but not another tag's, so
-# this is what lets a release start from nearly everything already built. The artifact names are still the
-# ones electron-builder used, so an Electron install's updater and
-# scripts/install.sh move it across. A tag with a suffix (v0.6.0-beta.1)
+# platform and architecture pairs are built for a push to main, and when the
+# workflow is run by hand. A v* tag builds nothing: it waits for main's run of
+# the same commit and publishes the installers that run built and tested. (Until
+# Windows builds are signed; then a tag builds its own, as only a tag may sign.)
+# The artifact names are still the ones electron-builder used, so an Electron
+# install's updater and scripts/install.sh move it across. A tag with a suffix
+# (v0.6.0-beta.1)
 # publishes a prerelease, which `releases/latest` -- and so both of those --
 # skips.
 #
@@ -46,6 +46,7 @@ env:
 jobs:
   test:
     name: test (${{ matrix.name }})
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || vars.SIGNPATH_ORGANIZATION_ID != '' }}
     runs-on: ${{ matrix.os }}
     # One platform failing should not hide the others' results.
     strategy:
@@ -55,6 +56,12 @@ jobs:
           - { name: macos, os: macos-latest }
           - { name: linux, os: ubuntu-22.04 }
           - { name: windows, os: windows-latest }
+
+    # Without debug info: nobody steps through these, a panic still says where it
+    # was, and it is most of what there is to write, link and cache. For the whole
+    # job, since the cargo cache's key takes it into account.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
 
     defaults:
       run:
@@ -90,7 +97,7 @@ jobs:
   # only once both have passed.
   package:
     name: package (${{ matrix.name }})
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -115,9 +122,7 @@ jobs:
     # "Signing"); until then, and for every other build, they ship unsigned.
     # Not plain SIGN: linuxdeploy's AppImage plugin GPG-signs whenever SIGN is
     # set at all, "false" included, and fails for want of a key.
-    # SHIP is false on main, where the job only builds, to warm the caches.
     env:
-      SHIP: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
       SIGNPATH_SIGN: ${{ startsWith(matrix.name, 'win-') && startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
 
     steps:
@@ -171,7 +176,7 @@ jobs:
 
       # A prebuilt binary where there is one, rather than compiling it each run.
       - name: Install cargo-packager
-        if: env.SHIP == 'true' && runner.os != 'Windows'
+        if: runner.os != 'Windows'
         uses: taiki-e/install-action@7623a79cdfecb99d681017af368ca353d9f49bb5 # v2
         with:
           tool: cargo-packager@0.11.8
@@ -179,7 +184,7 @@ jobs:
       # install-action needs unzip, which the Windows images no longer have, so
       # there it is the same cargo-binstall, pinned and unpacked by PowerShell.
       - name: Install cargo-packager (Windows)
-        if: env.SHIP == 'true' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -200,7 +205,7 @@ jobs:
       # cargo-packager saves AppRun as 0764, and appimagetool refuses to package
       # one that not everybody can run. It keeps a copy that is already there.
       - name: Fetch AppRun with the right permissions
-        if: env.SHIP == 'true' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           arch='${{ matrix.target }}'; arch="${arch%%-*}"
           tools="$HOME/.cache/.cargo-packager/AppImage"
@@ -210,18 +215,15 @@ jobs:
           chmod 755 "$tools/AppRun-$arch"
 
       - name: Package
-        if: env.SHIP == 'true'
         env:
           # linuxdeploy is itself an AppImage, and runners have no FUSE to mount it.
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: cargo packager --release -p ztorrent --target ${{ matrix.target }} --formats ${{ matrix.formats }}
 
       - name: Check the app carries its own libraries
-        if: env.SHIP == 'true'
         run: sh scripts/check-standalone.sh ${{ matrix.target }}
 
       - name: Name the installers
-        if: env.SHIP == 'true'
         run: sh scripts/rename-artifacts.sh target/packages "$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 
       - name: Upload the installer for signing
@@ -251,7 +253,6 @@ jobs:
         run: cp target/signed-installer/ztorrent-*.exe target/packages/
 
       - uses: actions/upload-artifact@v7
-        if: env.SHIP == 'true'
         with:
           name: ztorrent-native-${{ matrix.name }}
           path: |
@@ -262,21 +263,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Leaves room for the caches the next run needs.
+  prune:
+    name: drop replaced caches
+    needs: [test, package]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/ci-prune-caches.sh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   release:
     name: release
     needs: [test, package]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Both are skipped for a tag that publishes what main built.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
 
     steps:
       # For CHANGELOG.md. First, since a checkout empties the folder.
       - uses: actions/checkout@v7
+      - name: Find the build to publish
+        id: build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWN: ${{ needs.package.result == 'success' }}
+        run: |
+          if [ "$OWN" = true ]; then run="$GITHUB_RUN_ID"; else run="$(sh scripts/ci-main-run.sh "$GITHUB_SHA")"; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: ztorrent-native-*
+          run-id: ${{ steps.build.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Collect installers
         run: |
@@ -285,7 +313,8 @@ jobs:
             \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
             -exec cp {} release/ \;
           ls -lh release
-          test "$(ls release | wc -l)" -eq 8 || { echo 'expected 8 installers'; exit 1; }
+          # All eight, and of this version.
+          test "$(ls release/ztorrent-"${GITHUB_REF_NAME#v}"-* | wc -l)" -eq 8 || { echo "expected 8 installers of $GITHUB_REF_NAME"; exit 1; }
 
       # Every release opens with the one-line install, as build.yml's did: most
       # people arrive at a release page from a link, and the notes have to
