@@ -3,6 +3,30 @@
 What changed in each release, newest first. Releases before 0.10.0 are on the
 [releases page](https://github.com/odexion/ztorrent/releases).
 
+## 0.10.2 — 2026-12-24
+
+### Changed
+
+- **Windows and Linux have the same slim title bar as the Mac**, with the version
+  and updates in it. On Linux the window had no title bar at all on some desktops.
+
+### Fixed
+
+- **Internet Archive downloads finish.** They could stall just short of the end,
+  because the Archive hands each file over to another server.
+- **Secure trackers and web seeds work on a new Windows.** Windows only stores some
+  certificates once a program has needed them, and until then such a download
+  could sit at 0% without a word.
+- The buttons of Add New Torrent stay in view when a torrent has a long comment or
+  many files.
+- The window opens where it can be reached, not partly off the screen, and goes
+  back to its normal size after being maximised.
+- On Windows with Hyper-V, WSL or Docker, a random port could be one that Windows
+  keeps for itself, leaving peers no way to connect.
+- On Linux, the installer script finds the app's icon, the dock shows it, and its
+  advice about FUSE is right for current systems.
+- On Linux, the old version no longer stays mounted after an update.
+
 ## 0.10.1 — 2026-12-23
 
 ### Fixed
