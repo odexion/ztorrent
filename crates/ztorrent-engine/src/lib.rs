@@ -141,6 +141,14 @@ fn free_port() -> Option<u16> {
     None
 }
 
+/// Whether a disk error says more about why a torrent stopped than the one it
+/// stopped with. A folder that may not be written to never gets its files, so
+/// "not found" can come before or after the real reason.
+fn explains_more(new: i64, shown: i64) -> bool {
+    let vague = |fault| matches!(fault, lt::fault::OTHER | lt::fault::NOT_FOUND);
+    vague(shown) && !vague(new)
+}
+
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -1731,6 +1739,9 @@ impl Engine {
                 }
                 // One on its way out of the session has already been dealt with.
                 (K::TorrentError | K::FileError, Some(i)) if self.torrents[i].stopping => {}
+                // Writes still under way when the first one failed: the reason they
+                // give is often only what the first one led to.
+                (K::FileError, Some(i)) if self.torrents[i].error.is_some() && !explains_more(alert.number, self.torrents[i].fault) => {}
                 (K::FileError, Some(i)) => {
                     let message = disk::describe(alert.number, &alert.message, &self.torrents[i].rec.save_path);
                     self.problem(i, alert.number, message);
@@ -1952,6 +1963,15 @@ fn parse_peer(addr: &str) -> Option<(String, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_torrent_keeps_the_reason_that_helps() {
+        use lt::fault::*;
+        assert!(!explains_more(NOT_FOUND, NO_PERMISSION), "what the first failure led to");
+        assert!(!explains_more(NOT_FOUND, DISK_FULL) && !explains_more(OTHER, NO_PERMISSION));
+        assert!(!explains_more(DISK_FULL, DISK_FULL), "said once");
+        assert!(explains_more(NO_PERMISSION, NOT_FOUND), "the real reason, coming second");
+    }
 
     #[test]
     fn a_random_port_is_free_for_tcp_and_utp() {
