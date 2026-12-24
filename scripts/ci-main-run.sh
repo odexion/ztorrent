@@ -3,9 +3,10 @@
 # if it is still going. A release tag publishes the installers that run built and
 # tested, instead of building everything again: scripts/ci-main-run.sh <sha>
 set -eu
+here=$(dirname "$0")
 sha="$1"
 repo="${GITHUB_REPOSITORY:-odexion/ztorrent}"
-tries="${WAIT_MINUTES:-90}"
+tries="${WAIT_MINUTES:-180}"
 unseen=0
 
 while :; do
@@ -17,9 +18,14 @@ while :; do
   case "${2:-none} ${3:-}" in
     'completed success') echo "$1"; exit 0 ;;
     completed*)
-      echo "main's build of $sha ended as $3: $4" >&2
-      echo 'Re-run its failed jobs, and once it passes, re-run this job.' >&2
-      exit 1 ;;
+      # retry.yml re-runs the jobs GitHub had no machine for: keep waiting.
+      why=0
+      sh "$here/ci-no-runner.sh" "$1" || why=$?
+      if [ "$why" = 1 ]; then
+        echo "main's build of $sha ended as $3: $4" >&2
+        echo 'Re-run its failed jobs, and once it passes, re-run this job.' >&2
+        exit 1
+      fi ;;
   esac
   tries=$((tries - 1))
   [ -n "$found" ] || unseen=$((unseen + 1))

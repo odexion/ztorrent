@@ -63,10 +63,12 @@ release notes, and push the release commit to main. Then tag it:
 git tag v0.5.3 && git push origin v0.5.3
 ```
 
-The tag builds nothing itself. It waits for main's run of that commit, up to 90
-minutes, and publishes the installers from it. If that run fails, or GitHub had
-no Mac free for one of its jobs, re-run the failed jobs there, then the tag's
-`release` job. main's installers are kept for 14 days.
+The tag builds nothing itself. It waits for main's run of that commit, up to three
+hours, and publishes the installers from it. When GitHub has no Mac free for a
+job, it cancels the job after 15 minutes; `.github/workflows/retry.yml` re-runs
+those by itself, up to ten attempts, and the tag keeps waiting. If the run fails
+for any other reason, re-run the failed jobs there, then the tag's `release`
+job. main's installers are kept for 14 days.
 
 The installers keep the names electron-builder used, so an Electron install's
 updater and `scripts/install.sh` move it across. A tag with a suffix

@@ -1,0 +1,35 @@
+name: retry
+
+# GitHub cancels a job that has waited 15 minutes for a machine, and at busy
+# times no Mac is free for longer than that. This re-runs such jobs of main's
+# build until they get one. A build that failed for any other reason is left.
+
+on:
+  workflow_run:
+    workflows: [native]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time for a build: the job stays with it through every attempt.
+concurrency:
+  group: retry-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    name: re-run jobs that got no machine
+    if: ${{ github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.event != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/ci-retry.sh "$RUN"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN: ${{ github.event.workflow_run.id }}

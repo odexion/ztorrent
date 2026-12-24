@@ -287,6 +287,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      checks: read
 
     steps:
       # For CHANGELOG.md. First, since a checkout empties the folder.
